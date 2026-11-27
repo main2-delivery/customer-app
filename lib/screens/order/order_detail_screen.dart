@@ -1,0 +1,142 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format.dart';
+import '../../core/theme.dart';
+import '../../core/widgets.dart';
+import '../../data/models.dart';
+import '../../state/app_scope.dart';
+import '../review/review_write_screen.dart';
+import 'order_tracking_screen.dart';
+
+/// USR-08_주문상세
+class OrderDetailScreen extends StatelessWidget {
+  const OrderDetailScreen({super.key, required this.orderId});
+
+  final int orderId;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context).app;
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final order = app.orderById(orderId);
+        if (order == null) return const Scaffold(body: Center(child: Text('주문을 찾을 수 없어요')));
+        final status = order.status;
+        final statusColor = status.isCanceledLike
+            ? AppColors.danger
+            : status == OrderStatus.delivered
+                ? AppColors.success
+                : AppColors.primary;
+
+        return Scaffold(
+          appBar: const SubAppBar(title: '주문 상세'),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              Text(status.badgeLabel, style: AppText.small.copyWith(color: statusColor, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(order.storeName, style: AppText.headline),
+              const SizedBox(height: 6),
+              Text('${dateTimeDot(order.createdAt)}  ·  ${order.orderNo}', style: AppText.small),
+              const SizedBox(height: 24),
+              SectionBox(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('주문 메뉴', style: AppText.small),
+                    const SizedBox(height: 12),
+                    for (final item in order.items)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text('${item.menuName}  ${item.quantity}개', style: AppText.body)),
+                            Text(won(item.amount), style: AppText.price),
+                          ],
+                        ),
+                      ),
+                    Text('주문 당시 가격 기준', style: AppText.small.copyWith(fontSize: 11)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              SectionBox(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('배달 주소', style: AppText.small),
+                    const SizedBox(height: 10),
+                    Text(order.deliveryAddress, style: AppText.body),
+                    const SizedBox(height: 4),
+                    Text(order.deliveryAddressDetail, style: AppText.small),
+                  ],
+                ),
+              ),
+              if (order.requestStore != null || order.requestRider != null) ...[
+                const SizedBox(height: 14),
+                SectionBox(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('요청사항', style: AppText.small),
+                      const SizedBox(height: 10),
+                      if (order.requestStore != null) Text('가게 · ${order.requestStore}', style: AppText.body),
+                      if (order.requestRider != null) Text('배달 · ${order.requestRider}', style: AppText.body),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              CardBox(
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(order.paymentLabel, style: AppText.caption)),
+                        Text('일시불', style: AppText.body),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    AmountRow(label: '주문 금액', value: won(order.menuAmount)),
+                    AmountRow(label: '배달비', value: won(order.deliveryFee)),
+                    AmountRow(
+                      label: status.isCanceledLike ? '환불 금액' : '총 결제 금액',
+                      value: won(order.totalPrice),
+                      emphasize: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          bottomNavigationBar: _bottom(context, order),
+        );
+      },
+    );
+  }
+
+  Widget? _bottom(BuildContext context, Order order) {
+    if (order.status == OrderStatus.delivered) {
+      return BottomCta(
+        child: PrimaryButton(
+          label: order.reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
+          onPressed: order.reviewed
+              ? null
+              : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReviewWriteScreen(order: order))),
+        ),
+      );
+    }
+    if (!order.status.isFinished) {
+      return BottomCta(
+        child: PrimaryButton(
+          label: '주문 현황 보기',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: order.orderId)),
+          ),
+        ),
+      );
+    }
+    return null;
+  }
+}

@@ -1,0 +1,108 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format.dart';
+import '../../core/theme.dart';
+import '../../core/widgets.dart';
+import '../../data/models.dart';
+import '../../state/app_scope.dart';
+import '../../state/cart_controller.dart';
+
+/// USR-04_메뉴상세_바텀시트
+Future<void> showMenuDetailSheet(BuildContext context, {required Store store, required Menu menu}) {
+  return showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => _MenuDetailSheet(store: store, menu: menu),
+  );
+}
+
+class _MenuDetailSheet extends StatefulWidget {
+  const _MenuDetailSheet({required this.store, required this.menu});
+
+  final Store store;
+  final Menu menu;
+
+  @override
+  State<_MenuDetailSheet> createState() => _MenuDetailSheetState();
+}
+
+class _MenuDetailSheetState extends State<_MenuDetailSheet> {
+  int _quantity = 1;
+
+  Future<void> _add() async {
+    final cart = AppScope.of(context).cart;
+    var result = cart.add(widget.store, widget.menu, _quantity);
+
+    // 다른 가게 메뉴가 담겨 있으면 비울지 확인 (DUDU-21: 409 + clearExisting)
+    if (result == AddToCartResult.storeMismatch) {
+      final clear = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('장바구니를 비울까요?', style: AppText.subtitle),
+          content: Text(
+            '장바구니에는 같은 가게 메뉴만 담을 수 있어요.\n'
+            '${cart.store?.storeName ?? '다른 가게'} 메뉴를 비우고 담을까요?',
+            style: AppText.caption,
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('취소')),
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('비우고 담기')),
+          ],
+        ),
+      );
+      if (clear != true || !mounted) return;
+      result = cart.add(widget.store, widget.menu, _quantity, clearExisting: true);
+    }
+
+    if (!mounted) return;
+    switch (result) {
+      case AddToCartResult.added:
+        Navigator.of(context).pop();
+      case AddToCartResult.quantityExceeded:
+        showToast(context, '메뉴당 최대 ${CartController.maxQuantity}개까지 담을 수 있어요');
+      case AddToCartResult.unavailable:
+        showToast(context, '지금은 담을 수 없는 메뉴예요');
+      case AddToCartResult.storeMismatch:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final menu = widget.menu;
+    final price = menu.price ?? 0;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FoodImage(emoji: menu.emoji, width: double.infinity, height: 180, radius: 16),
+            const SizedBox(height: 20),
+            if (menu.isRepresentative) ...[
+              Text('인기 메뉴', style: AppText.small.copyWith(color: AppColors.primary)),
+              const SizedBox(height: 4),
+            ],
+            Text(menu.menuName, style: AppText.headline),
+            if (menu.description != null) ...[
+              const SizedBox(height: 8),
+              Text(menu.description!, style: AppText.body.copyWith(color: AppColors.textSecondary)),
+            ],
+            const SizedBox(height: 20),
+            Text(won(price), style: AppText.price),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                const Expanded(child: Text('수량', style: AppText.bodyBold)),
+                QuantityStepper(value: _quantity, onChanged: (v) => setState(() => _quantity = v)),
+              ],
+            ),
+            const SizedBox(height: 20),
+            PrimaryButton(label: '${won(price * _quantity)} 담기', onPressed: _add),
+          ],
+        ),
+      ),
+    );
+  }
+}

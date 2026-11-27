@@ -1,0 +1,543 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format.dart';
+import '../../core/theme.dart';
+import '../../core/widgets.dart';
+import '../../data/api.dart';
+import '../../data/models.dart';
+import '../../state/app_scope.dart';
+import '../../state/app_state.dart';
+import '../common/fake_map.dart';
+import '../review/review_write_screen.dart';
+import 'order_cancel_done_screen.dart';
+import 'order_detail_screen.dart';
+
+/// USR-07 주문 추적 (결제완료 · 주문접수 · 조리중 · 배달중 · 로봇도착 · 배달완료, 접힘/펼침)
+/// USR-09_주문취소_확인모달
+///
+/// 지금은 AppState가 몇 초마다 상태를 바꿔 주는 시뮬레이션.
+/// 백엔드 연동 시 GET /tracking 으로 현재 상태를 받고, /stream (SSE) 이벤트로 갱신한다. (DUDU-35, 48)
+class OrderTrackingScreen extends StatefulWidget {
+  const OrderTrackingScreen({super.key, required this.orderId});
+
+  final int orderId;
+
+  @override
+  State<OrderTrackingScreen> createState() => _OrderTrackingScreenState();
+}
+
+class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
+  late final AppState _app;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _app = AppScope.of(context).app;
+      _app.startTracking(widget.orderId); // 화면에 들어오면 구독
+      _started = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _app.stopTracking(widget.orderId); // 화면을 나가면 연결 정리
+    super.dispose();
+  }
+
+  Future<void> _cancel(Order order) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('주문을 취소할까요?', style: AppText.title),
+              const SizedBox(height: 12),
+              Text('결제 금액은 자동으로 환불돼요.\n취소 후에는 되돌릴 수 없어요.', style: AppText.caption),
+              const SizedBox(height: 28),
+              Row(
+                children: [
+                  Expanded(
+                    child: PrimaryButton(
+                      label: '돌아가기',
+                      secondary: true,
+                      onPressed: () => Navigator.of(dialogContext).pop(false),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: PrimaryButton(label: '주문 취소', onPressed: () => Navigator.of(dialogContext).pop(true)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final canceled = await _app.cancelOrder(order.orderId);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => OrderCancelDoneScreen(order: canceled)));
+    } on ApiException catch (e) {
+      // 그사이 점주가 접수했으면 409 → 안내만
+      if (mounted) showToast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _app,
+      builder: (context, _) {
+        final order = _app.orderById(widget.orderId);
+        if (order == null) {
+          return const Scaffold(body: Center(child: Text('주문을 찾을 수 없어요')));
+        }
+        return Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(child: _TrackingMap(order: order)),
+              // 상단 버튼
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          _CircleButton(icon: Icons.arrow_back_ios_new, onTap: () => Navigator.of(context).maybePop()),
+                          const Spacer(),
+                          _CircleButton(icon: Icons.my_location, onTap: () {}),
+                        ],
+                      ),
+                      if (order.status == OrderStatus.delivering) ...[
+                        const SizedBox(height: 10),
+                        CardBox(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              const Text('🤖', style: TextStyle(fontSize: 20)),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text('로봇이 출발했어요! 곧 도착해요', style: AppText.caption.copyWith(
+                                  color: AppColors.textPrimary))),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              DraggableScrollableSheet(
+                initialChildSize: 0.45,
+                minChildSize: 0.4,
+                maxChildSize: 0.8,
+                snap: true,
+                builder: (context, controller) => _TrackingSheet(
+                  order: order,
+                  controller: controller,
+                  onCancel: () => _cancel(order),
+                  onPickup: () => _app.completePickup(order.orderId),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CircleButton extends StatelessWidget {
+  const _CircleButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      elevation: 2,
+      shadowColor: const Color(0x33191F28),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: 18)),
+      ),
+    );
+  }
+}
+
+class _TrackingMap extends StatelessWidget {
+  const _TrackingMap({required this.order});
+
+  final Order order;
+
+  static const _store = Alignment(-0.45, -0.55);
+  static const _corner = Alignment(0.45, -0.1);
+  static const _home = Alignment(0.45, 0.05);
+
+  @override
+  Widget build(BuildContext context) {
+    final status = order.status;
+    final robotPosition = switch (status) {
+      OrderStatus.delivering => const Alignment(0.1, -0.12),
+      OrderStatus.arrived || OrderStatus.delivered => const Alignment(0.3, 0.0),
+      _ => const Alignment(-0.1, -0.45),
+    };
+    final showRobot = status == OrderStatus.cooking ||
+        status == OrderStatus.delivering ||
+        status == OrderStatus.arrived ||
+        status == OrderStatus.delivered;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).size.height * 0.35),
+      child: FakeMap(
+        route: const [_store, Alignment(-0.45, -0.1), _corner, _home],
+        routeDashed: status == OrderStatus.delivering || status == OrderStatus.delivered,
+        markers: [
+          MapMarker(
+            position: _store,
+            child: _Pin(
+              label: order.storeName,
+              child: _Glow(
+                active: status == OrderStatus.pending || status == OrderStatus.accepted,
+                child: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: Colors.white,
+                  child: Text(order.storeEmoji, style: const TextStyle(fontSize: 22)),
+                ),
+              ),
+            ),
+          ),
+          MapMarker(
+            position: _home,
+            child: _Pin(
+              label: '우리 집',
+              child: const CircleAvatar(
+                radius: 18,
+                backgroundColor: AppColors.primary,
+                child: Icon(Icons.home_outlined, color: Colors.white, size: 20),
+              ),
+            ),
+          ),
+          if (showRobot)
+            MapMarker(
+              position: robotPosition,
+              child: _Glow(
+                active: status == OrderStatus.delivering || status == OrderStatus.arrived,
+                child: status == OrderStatus.delivered
+                    ? const CircleAvatar(
+                        radius: 26,
+                        backgroundColor: Colors.white,
+                        child: Icon(Icons.check, color: AppColors.success, size: 28),
+                      )
+                    : const CircleAvatar(
+                        radius: 22,
+                        backgroundColor: Colors.white,
+                        child: Text('🤖', style: TextStyle(fontSize: 22)),
+                      ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Pin extends StatelessWidget {
+  const _Pin({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        child,
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: cardShadow,
+          ),
+          child: Text(label, style: AppText.small.copyWith(color: AppColors.textPrimary, fontSize: 11)),
+        ),
+      ],
+    );
+  }
+}
+
+class _Glow extends StatelessWidget {
+  const _Glow({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!active) return child;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.primary.withValues(alpha: 0.15),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _TrackingSheet extends StatelessWidget {
+  const _TrackingSheet({
+    required this.order,
+    required this.controller,
+    required this.onCancel,
+    required this.onPickup,
+  });
+
+  final Order order;
+  final ScrollController controller;
+  final VoidCallback onCancel;
+  final VoidCallback onPickup;
+
+  (String, String?) get _headline {
+    final eta = order.estimatedArrivalAt == null ? null : ampmTime(order.estimatedArrivalAt!);
+    return switch (order.status) {
+      OrderStatus.pending => ('가게에서 주문을 확인하고 있어요', '주문 확인 후 도착 시간을 알려드릴게요'),
+      OrderStatus.accepted => ('주문이 접수되었어요', eta == null ? null : '도착 예정 $eta'),
+      OrderStatus.cooking => ('맛있게 조리하고 있어요', eta == null ? null : '도착 예정 $eta'),
+      OrderStatus.delivering => ('로봇이 음식을 싣고 출발했어요', null),
+      OrderStatus.arrived => ('로봇이 문 앞에 도착했어요!', '5분 안에 음식을 꺼내주세요'),
+      OrderStatus.delivered => ('맛있게 드세요 🍽️', '따뜻한 한 끼, 띱과 함께'),
+      OrderStatus.canceled => ('주문이 취소되었어요', '결제 금액은 자동으로 환불돼요'),
+      OrderStatus.rejected => ('가게 사정으로 주문이 취소되었어요', '결제 금액은 자동으로 환불돼요'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, subtitle) = _headline;
+    final status = order.status;
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [BoxShadow(color: Color(0x14191F28), blurRadius: 20, offset: Offset(0, -4))],
+      ),
+      child: ListView(
+        controller: controller,
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(title, style: AppText.title),
+          const SizedBox(height: 10),
+          if (status == OrderStatus.delivering && order.estimatedArrivalAt != null)
+            Text('${ampmTime(order.estimatedArrivalAt!)} 도착 예정',
+                style: AppText.headline.copyWith(color: AppColors.primary))
+          else if (subtitle != null)
+            Text(subtitle, style: AppText.caption.copyWith(fontSize: 14)),
+          const SizedBox(height: 24),
+          if (!status.isCanceledLike) _StepIndicator(step: status.step, done: status == OrderStatus.delivered),
+          const SizedBox(height: 20),
+          if (status == OrderStatus.delivering) ...[
+            SectionBox(
+              child: Row(
+                children: [
+                  const Text('🤖', style: TextStyle(fontSize: 28)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(order.robotName, style: AppText.bodyBold),
+                        const SizedBox(height: 2),
+                        Text('남은 거리 ${distance(order.remainingMeters ?? 0)}', style: AppText.small),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.battery_5_bar, color: AppColors.success),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (status != OrderStatus.delivered) ...[
+            SectionBox(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(order.storeName, style: AppText.subtitle),
+                        const SizedBox(height: 4),
+                        Text('${order.itemSummary}  ·  ${won(order.totalPrice)}', style: AppText.small),
+                      ],
+                    ),
+                  ),
+                  Material(
+                    color: Colors.white,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      icon: const Icon(Icons.call_outlined, size: 20),
+                      onPressed: () => showToast(context, '가게 전화 ${order.storePhone}'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          // 시트를 올리면 보이는 영역 (펼침)
+          if (status != OrderStatus.delivered) ...[
+            SectionBox(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('배달 주소', style: AppText.small),
+                  const SizedBox(height: 6),
+                  Text('${order.deliveryAddress} · ${order.deliveryAddressDetail}', style: AppText.body),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: Text('주문번호 ${order.orderNo}', style: AppText.small)),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.orderId)),
+                  ),
+                  child: Text('주문 상세 보기 ›', style: AppText.small.copyWith(color: AppColors.textPrimary)),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (status == OrderStatus.arrived) ...[
+            PrimaryButton(label: '보관함 열기', onPressed: onPickup),
+            const SizedBox(height: 10),
+            Text('5분 안에 음식을 꺼내주세요', style: AppText.small),
+          ],
+          if (status == OrderStatus.delivered)
+            Row(
+              children: [
+                Expanded(
+                  child: PrimaryButton(
+                    label: order.reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
+                    onPressed: order.reviewed
+                        ? null
+                        : () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => ReviewWriteScreen(order: order)),
+                            ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: PrimaryButton(
+                    label: '주문 상세',
+                    secondary: true,
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.orderId)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          // 접수 전에만 취소 가능 (접수 후에는 버튼 숨김)
+          if (status.isCancelable)
+            Center(
+              child: TextButton(
+                onPressed: onCancel,
+                child: Text('주문 취소', style: AppText.caption),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 결제완료 · 접수 · 조리 중 · 배달 중 · 도착 5단계
+class _StepIndicator extends StatelessWidget {
+  const _StepIndicator({required this.step, required this.done});
+
+  final int step;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SizedBox(
+          height: 16,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final segment = width / (orderSteps.length - 1);
+              return Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  Container(height: 3, color: AppColors.border),
+                  Container(height: 3, width: segment * step, color: AppColors.primary),
+                  for (var i = 0; i < orderSteps.length; i++)
+                    Positioned(
+                      left: (segment * i - (i == step ? 7 : 4)).clamp(0, width - 14).toDouble(),
+                      child: Container(
+                        width: i == step ? 14 : 8,
+                        height: i == step ? 14 : 8,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: i <= step ? AppColors.primary : AppColors.border,
+                          border: i == step && !done
+                              ? Border.all(color: AppColors.primary.withValues(alpha: 0.25), width: 3)
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (var i = 0; i < orderSteps.length; i++)
+              Text(
+                orderSteps[i],
+                style: AppText.small.copyWith(
+                  fontSize: 11,
+                  color: i <= step ? AppColors.primary : AppColors.textTertiary,
+                  fontWeight: i == step ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
