@@ -67,7 +67,6 @@ class MyScreen extends StatelessWidget {
                 child: TextButton(
                   onPressed: () {
                     app.logout();
-                    scope.cart.clear();
                     Navigator.of(context).pushAndRemoveUntil(
                       MaterialPageRoute(builder: (_) => const LoginScreen()),
                       (_) => false,

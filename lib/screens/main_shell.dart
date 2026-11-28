@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/format.dart';
 import '../core/theme.dart';
+import '../state/app_scope.dart';
+import 'cart/cart_screen.dart';
 import 'favorite/favorite_screen.dart';
 import 'home/home_screen.dart';
 import 'my/my_screen.dart';
@@ -50,7 +53,11 @@ class _MainShellState extends State<MainShell> {
           const MyScreen(),
         ],
       ),
-      bottomNavigationBar: NavigationBarTheme(
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const _CartBar(), // 장바구니에 뭔가 있으면 어느 탭에서든 보임
+          NavigationBarTheme(
         data: NavigationBarThemeData(
           backgroundColor: AppColors.background,
           indicatorColor: Colors.transparent,
@@ -79,7 +86,58 @@ class _MainShellState extends State<MainShell> {
             NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '마이'),
           ],
         ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// 하단 탭 위 장바구니 바: "🛒 조개포차 오이도본점 · 2개   52,000원 장바구니 보기 ›"
+class _CartBar extends StatelessWidget {
+  const _CartBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = AppScope.of(context).cart;
+    return ListenableBuilder(
+      listenable: cart,
+      builder: (context, _) {
+        final store = cart.store;
+        if (cart.isEmpty || store == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Material(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.shopping_cart_outlined, size: 20, color: Colors.white),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${store.storeName} · ${cart.totalCount}개',
+                        style: AppText.bodyBold.copyWith(color: Colors.white),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${won(cart.totalAmount)}  장바구니 보기',
+                      style: AppText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                    ),
+                    const Icon(Icons.chevron_right, size: 20, color: Colors.white),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

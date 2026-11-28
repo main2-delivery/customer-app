@@ -31,7 +31,8 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
 
   Future<void> _add() async {
     final cart = AppScope.of(context).cart;
-    var result = cart.add(widget.store, widget.menu, _quantity);
+    var result = await cart.add(widget.store, widget.menu, _quantity);
+    if (!mounted) return;
 
     // 다른 가게 메뉴가 담겨 있으면 비울지 확인 (DUDU-21: 409 + clearExisting)
     if (result == AddToCartResult.storeMismatch) {
@@ -51,7 +52,7 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
         ),
       );
       if (clear != true || !mounted) return;
-      result = cart.add(widget.store, widget.menu, _quantity, clearExisting: true);
+      result = await cart.add(widget.store, widget.menu, _quantity, clearExisting: true);
     }
 
     if (!mounted) return;
@@ -62,6 +63,8 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
         showToast(context, '메뉴당 최대 ${CartController.maxQuantity}개까지 담을 수 있어요');
       case AddToCartResult.unavailable:
         showToast(context, '지금은 담을 수 없는 메뉴예요');
+      case AddToCartResult.failed:
+        showToast(context, cart.lastError ?? '담지 못했어요. 잠시 후 다시 시도해주세요');
       case AddToCartResult.storeMismatch:
         break;
     }
