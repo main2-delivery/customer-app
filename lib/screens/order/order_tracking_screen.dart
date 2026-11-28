@@ -99,7 +99,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       builder: (context, _) {
         final order = _app.orderById(widget.orderId);
         if (order == null) {
-          return const Scaffold(body: Center(child: Text('주문을 찾을 수 없어요')));
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
         return Scaffold(
           body: Stack(
@@ -316,16 +316,20 @@ class _TrackingSheet extends StatelessWidget {
   final VoidCallback onPickup;
 
   (String, String?) get _headline {
-    final eta = order.estimatedArrivalAt == null ? null : ampmTime(order.estimatedArrivalAt!);
+    final ready = order.estimatedReadyAt == null ? null : ampmTime(order.estimatedReadyAt!);
     return switch (order.status) {
       OrderStatus.pending => ('가게에서 주문을 확인하고 있어요', '주문 확인 후 도착 시간을 알려드릴게요'),
-      OrderStatus.accepted => ('주문이 접수되었어요', eta == null ? null : '도착 예정 $eta'),
-      OrderStatus.cooking => ('맛있게 조리하고 있어요', eta == null ? null : '도착 예정 $eta'),
+      OrderStatus.accepted => ('주문이 접수되었어요', ready == null ? null : '조리 완료 예정 $ready'),
+      OrderStatus.cooking => ('맛있게 조리하고 있어요', ready == null ? null : '조리 완료 예정 $ready'),
+      OrderStatus.cooked => ('조리가 끝났어요', '곧 로봇이 음식을 싣고 출발해요'),
       OrderStatus.delivering => ('로봇이 음식을 싣고 출발했어요', null),
       OrderStatus.arrived => ('로봇이 문 앞에 도착했어요!', '5분 안에 음식을 꺼내주세요'),
       OrderStatus.delivered => ('맛있게 드세요 🍽️', '따뜻한 한 끼, 띱과 함께'),
       OrderStatus.canceled => ('주문이 취소되었어요', '결제 금액은 자동으로 환불돼요'),
-      OrderStatus.rejected => ('가게 사정으로 주문이 취소되었어요', '결제 금액은 자동으로 환불돼요'),
+      OrderStatus.rejected => (
+          '가게 사정으로 주문이 취소되었어요',
+          order.cancelReason == null ? '결제 금액은 자동으로 환불돼요' : '사유: ${order.cancelReason} · 결제 금액은 자동으로 환불돼요',
+        ),
     };
   }
 
