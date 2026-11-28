@@ -2,20 +2,23 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/theme.dart';
 import 'data/api.dart';
+import 'data/api_config.dart';
+import 'data/http_api.dart';
 import 'screens/auth/login_screen.dart';
 import 'state/app_scope.dart';
 import 'state/app_state.dart';
 import 'state/cart_controller.dart';
 
 void main() {
-  // 백엔드가 나오면 MockDdipApi() 자리에 실제 HTTP 구현체만 바꿔 넣으면 된다.
-  final DdipApi api = MockDdipApi();
+  // 기본은 실제 서버. 서버 없이 화면만 볼 때: flutter run -d chrome --dart-define=USE_MOCK=true
+  final DdipApi api = ApiConfig.useMock ? MockDdipApi() : HttpDdipApi();
+  final cart = CartController(api);
 
   runApp(
     AppScope(
       api: api,
-      app: AppState(api),
-      cart: CartController(),
+      app: AppState(api, cart: cart),
+      cart: cart,
       child: const DdipApp(),
     ),
   );

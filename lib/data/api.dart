@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'mock_data.dart';
 import 'models.dart';
 
 /// 서버 API 인터페이스
-/// 지금은 MockDdipApi를 쓰고, 백엔드가 나오면 HTTP로 구현한 클래스로 바꿔 끼우면 된다.
-/// (main.dart에서 한 줄만 바꾸면 됨)
+/// - HttpDdipApi: 실제 백엔드 (http_api.dart)
+/// - MockDdipApi: 서버 없이 화면만 볼 때 (flutter run --dart-define=USE_MOCK=true)
 abstract class DdipApi {
   // 인증
   Future<User> login(String email, String password);
@@ -15,15 +16,30 @@ abstract class DdipApi {
   // 가게·메뉴
   Future<List<StoreCategory>> getCategories();
   Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'});
+  Future<Store> getStore(int storeId);
   Future<List<Menu>> getMenus(int storeId);
   Future<List<Review>> getStoreReviews(int storeId);
 
   // 주소
   Future<List<Address>> getAddresses();
   Future<List<AddressSearchResult>> searchAddress(String keyword);
-  Future<Address> addAddress({required String label, required String address, required String detail, String? jibun});
+  Future<Address> addAddress({
+    required String label,
+    required String address,
+    required String detail,
+    String? jibun,
+    double? lat,
+    double? lng,
+  });
   Future<void> deleteAddress(int addressId);
   Future<void> setDefaultAddress(int addressId);
+
+  // 장바구니 (서버 저장, DUDU-21). 금액·주문 가능 여부는 서버 계산값을 그대로 씀
+  Future<CartSnapshot> getCart();
+  Future<CartSnapshot> addCartItem({required Store store, required Menu menu, required int quantity, bool clearExisting = false});
+  Future<CartSnapshot> changeCartQuantity(String cartItemId, int quantity);
+  Future<CartSnapshot> removeCartItem(String cartItemId);
+  Future<void> clearCart();
 
   // 주문
   Future<Order> createOrder({
@@ -36,7 +52,11 @@ abstract class DdipApi {
     String? requestRider,
   });
   Future<List<Order>> getOrders();
+  Future<Order> getOrder(int orderId);
   Future<Order> cancelOrder(int orderId);
+
+  /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
+  Stream<OrderStatusEvent> watchOrder(int orderId);
 
   // 리뷰
   Future<List<Review>> getMyReviews();
@@ -100,6 +120,9 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
+  Future<Store> getStore(int storeId) async => MockData.stores.firstWhere((s) => s.storeId == storeId);
+
+  @override
   Future<List<Menu>> getMenus(int storeId) async {
     await _delay();
     return MockData.menus.where((m) => m.storeId == storeId).toList();
@@ -128,7 +151,14 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
-  Future<Address> addAddress({required String label, required String address, required String detail, String? jibun}) async {
+  Future<Address> addAddress({
+    required String label,
+    required String address,
+    required String detail,
+    String? jibun,
+    double? lat,
+    double? lng,
+  }) async {
     await _delay();
     final isFirst = _addresses.isEmpty;
     final created = Address(
@@ -227,6 +257,8 @@ class MockDdipApi implements DdipApi {
       remainingMeters: store.distanceM + 500,
     );
     _orders.insert(0, order);
+    _cartQuantities.clear(); // 서버도 주문이 저장되면 장바구니를 비움
+    _cartStoreId = null;
     return order;
   }
 
@@ -248,6 +280,152 @@ class MockDdipApi implements DdipApi {
     final canceled = order.copyWith(status: OrderStatus.canceled);
     _orders[index] = canceled;
     return canceled;
+  }
+
+  @override
+  Future<Order> getOrder(int orderId) async {
+    await _delay(150);
+    final index = _orders.indexWhere((o) => o.orderId == orderId);
+    if (index < 0) throw ApiException('주문을 찾을 수 없어요.', code: 'ORDER_NOT_FOUND');
+    return _orders[index];
+  }
+
+  /// 목: 6초마다 다음 단계로 (접수 대기 → 접수 → 조리 중 → 조리 완료 → 배달 중 → 도착)
+  @override
+  Stream<OrderStatusEvent> watchOrder(int orderId) {
+    const flow = [
+      OrderStatus.pending,
+      OrderStatus.accepted,
+      OrderStatus.cooking,
+      OrderStatus.cooked,
+      OrderStatus.delivering,
+      OrderStatus.arrived,
+    ];
+    Timer? timer;
+    late final StreamController<OrderStatusEvent> controller;
+    controller = StreamController<OrderStatusEvent>(
+      onListen: () {
+        final index = _orders.indexWhere((o) => o.orderId == orderId);
+        if (index < 0) {
+          controller.addError(ApiException('주문을 찾을 수 없어요.', code: 'ORDER_NOT_FOUND'));
+          controller.close();
+          return;
+        }
+        final current = _orders[index];
+        controller.add(OrderStatusEvent(
+          orderId: orderId,
+          status: current.status,
+          estimatedReadyAt: current.estimatedReadyAt,
+          reason: current.cancelReason,
+        ));
+        if (current.status.isFinished) {
+          controller.close();
+          return;
+        }
+        timer = Timer.periodic(const Duration(seconds: 6), (t) {
+          final i = _orders.indexWhere((o) => o.orderId == orderId);
+          final order = _orders[i];
+          final position = flow.indexOf(order.status);
+          if (order.status.isFinished) {
+            t.cancel();
+            controller.close();
+            return;
+          }
+          if (position < 0 || position == flow.length - 1) {
+            t.cancel(); // 도착 이후는 수령 버튼(completePickup)으로
+            return;
+          }
+          final next = flow[position + 1];
+          var updated = advanceOrder(orderId, next);
+          if (next == OrderStatus.accepted) {
+            updated = updated.copyWith(estimatedReadyAt: DateTime.now().add(const Duration(minutes: 15)));
+            _orders[i] = updated;
+          }
+          controller.add(OrderStatusEvent(
+            orderId: orderId,
+            status: next,
+            cookingMinutes: next == OrderStatus.accepted ? 15 : null,
+            estimatedReadyAt: updated.estimatedReadyAt,
+          ));
+        });
+      },
+      onCancel: () => timer?.cancel(),
+    );
+    return controller.stream;
+  }
+
+  // ---------- 장바구니 (목: 서버 규칙을 그대로 흉내) ----------
+  int? _cartStoreId;
+  final Map<int, int> _cartQuantities = {}; // menuId → 수량 (담은 순서 유지)
+
+  CartSnapshot _cartSnapshot() {
+    if (_cartQuantities.isEmpty || _cartStoreId == null) return CartSnapshot.empty;
+    final store = MockData.stores.firstWhere((s) => s.storeId == _cartStoreId);
+    final items = [
+      for (final entry in _cartQuantities.entries)
+        CartItem(menu: MockData.menus.firstWhere((m) => m.menuId == entry.key), quantity: entry.value),
+    ];
+    final menuAmount = items.fold<int>(0, (sum, i) => sum + i.itemAmount);
+    final allOrderable = items.every((i) => i.menu.canOrder);
+    return CartSnapshot(
+      storeId: store.storeId,
+      storeName: store.storeName,
+      items: items,
+      menuAmount: menuAmount,
+      deliveryFee: store.deliveryFee,
+      totalAmount: menuAmount + store.deliveryFee,
+      minOrderAmount: store.minOrderAmount,
+      orderable: store.isOpen && allOrderable && menuAmount >= store.minOrderAmount,
+    );
+  }
+
+  @override
+  Future<CartSnapshot> getCart() async {
+    await _delay(100);
+    return _cartSnapshot();
+  }
+
+  @override
+  Future<CartSnapshot> addCartItem({required Store store, required Menu menu, required int quantity, bool clearExisting = false}) async {
+    await _delay(150);
+    if (!menu.canOrder) throw ApiException('지금은 담을 수 없는 메뉴예요.', code: 'CART_MENU_UNAVAILABLE');
+    if (!store.isOpen) throw ApiException('지금은 주문할 수 없는 가게예요.', code: 'CART_STORE_CLOSED');
+    if (_cartStoreId != null && _cartStoreId != store.storeId && _cartQuantities.isNotEmpty) {
+      if (!clearExisting) throw ApiException('다른 가게 메뉴가 담겨 있어요.', code: 'CART_STORE_MISMATCH');
+      _cartQuantities.clear();
+    }
+    final next = (_cartQuantities[menu.menuId] ?? 0) + quantity;
+    if (next > 99) throw ApiException('메뉴당 최대 99개까지 담을 수 있어요.', code: 'CART_QUANTITY_EXCEEDED');
+    _cartStoreId = store.storeId;
+    _cartQuantities[menu.menuId] = next;
+    return _cartSnapshot();
+  }
+
+  @override
+  Future<CartSnapshot> changeCartQuantity(String cartItemId, int quantity) async {
+    await _delay(100);
+    final menuId = int.tryParse(cartItemId);
+    if (menuId == null || !_cartQuantities.containsKey(menuId)) {
+      throw ApiException('장바구니에 없는 메뉴예요.', code: 'CART_ITEM_NOT_FOUND');
+    }
+    if (quantity < 1 || quantity > 99) throw ApiException('수량은 1~99개예요.', code: 'CART_QUANTITY_EXCEEDED');
+    _cartQuantities[menuId] = quantity;
+    return _cartSnapshot();
+  }
+
+  @override
+  Future<CartSnapshot> removeCartItem(String cartItemId) async {
+    await _delay(100);
+    _cartQuantities.remove(int.tryParse(cartItemId));
+    if (_cartQuantities.isEmpty) _cartStoreId = null;
+    return _cartSnapshot();
+  }
+
+  @override
+  Future<void> clearCart() async {
+    await _delay(100);
+    _cartQuantities.clear();
+    _cartStoreId = null;
   }
 
   /// 목 전용: 주문 상태를 다음 단계로 (실제로는 서버 SSE로 받음)

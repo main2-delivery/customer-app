@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../common/fake_map.dart';
@@ -29,12 +30,21 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    await AppScope.of(context).app.addAddress(
-          label: _label,
-          address: widget.result.roadAddress,
-          detail: _detail.text.trim(),
-          jibun: widget.result.jibun,
-        );
+    try {
+      await AppScope.of(context).app.addAddress(
+            label: _label,
+            address: widget.result.roadAddress,
+            detail: _detail.text.trim(),
+            jibun: widget.result.jibun,
+            lat: widget.result.lat,
+            lng: widget.result.lng,
+          );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showToast(context, e.message);
+      return;
+    }
     if (!mounted) return;
     showToast(context, '주소를 저장했어요');
     Navigator.of(context).pop();

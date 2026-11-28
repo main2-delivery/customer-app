@@ -1,0 +1,551 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'api.dart';
+import 'api_config.dart';
+import 'http/client_factory.dart';
+import 'http/sse.dart';
+import 'models.dart';
+
+/// 실제 백엔드(customer-server)와 통신하는 API
+///
+/// 서버에 아직 없는 기능(로그인·회원가입·리뷰·주소 검색)은 목(MockDdipApi)으로 대신한다.
+/// 사용자는 JWT(DUDU-32) 전까지 X-Test-User-Id 헤더로 정해진다 (ApiConfig.testUserId).
+class HttpDdipApi implements DdipApi {
+  HttpDdipApi({MockDdipApi? fallback, http.Client? client})
+      : _fallback = fallback ?? MockDdipApi(),
+        _client = client ?? createHttpClient();
+
+  final MockDdipApi _fallback;
+  final http.Client _client;
+
+  /// 가게 목록에서 받은 가게 (장바구니·주문 화면에서 아이콘·거리 등을 채울 때 씀)
+  final Map<int, Store> _storeCache = {};
+
+  static const _timeout = Duration(seconds: 10);
+  static const _sseIdleLimit = Duration(seconds: 45); // 서버 하트비트는 15초마다
+
+  // ---------------------------------------------------------------------------
+  // 공통
+  // ---------------------------------------------------------------------------
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        'X-Test-User-Id': ApiConfig.testUserId,
+      };
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final uri = Uri.parse('${ApiConfig.baseUrl}$path');
+    return query == null ? uri : uri.replace(queryParameters: query);
+  }
+
+  /// 요청을 보내고 ApiResponse의 data를 꺼냄. 실패하면 서버 에러 메시지로 ApiException
+  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Object? body}) async {
+    final request = http.Request(method, _uri(path, query))..headers.addAll(_headers);
+    if (body != null) request.body = jsonEncode(body);
+
+    final http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed).timeout(_timeout);
+    } on TimeoutException {
+      throw ApiException('서버 응답이 늦어요. 잠시 후 다시 시도해주세요.', code: 'TIMEOUT');
+    } catch (_) {
+      throw ApiException('서버에 연결할 수 없어요. 서버가 켜져 있는지 확인해주세요.', code: 'NETWORK');
+    }
+    return _unwrap(response.statusCode, utf8.decode(response.bodyBytes));
+  }
+
+  dynamic _unwrap(int statusCode, String body) {
+    Map<String, dynamic>? json;
+    try {
+      json = jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      json = null;
+    }
+    if (json == null) {
+      throw ApiException('서버 응답을 읽을 수 없어요. ($statusCode)', code: 'HTTP_$statusCode');
+    }
+    if (json['success'] != true) {
+      final error = json['error'] as Map<String, dynamic>?;
+      throw ApiException(
+        error?['message'] as String? ?? '요청을 처리하지 못했어요. ($statusCode)',
+        code: error?['code'] as String?,
+      );
+    }
+    return json['data'];
+  }
+
+  static int _int(Object? value) => (value as num?)?.toInt() ?? 0;
+  static double _double(Object? value) => (value as num?)?.toDouble() ?? 0;
+  static String _str(Object? value) => value as String? ?? '';
+
+  /// "2026-11-28T18:25:16.8801042" 처럼 소수점 7자리가 와도 읽히게 6자리로 자름
+  static DateTime? _date(Object? value) {
+    if (value is! String || value.isEmpty) return null;
+    var text = value;
+    final dot = text.indexOf('.');
+    if (dot > 0 && text.length - dot > 7) text = text.substring(0, dot + 7);
+    return DateTime.tryParse(text);
+  }
+
+  /// "10:00:00" → "10:00"
+  static String _time(Object? value) {
+    final text = _str(value);
+    return text.length >= 5 ? text.substring(0, 5) : text;
+  }
+
+  /// 주문번호 표시용 (서버에 주문번호 컬럼이 없어 주문 날짜 + 번호로 만듦)
+  static String _orderNo(int orderId, DateTime createdAt) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return 'DD${two(createdAt.year % 100)}${two(createdAt.month)}${two(createdAt.day)}-${orderId.toString().padLeft(3, '0')}';
+  }
+
+  // ---------------------------------------------------------------------------
+  // 서버에 아직 없는 기능 → 목으로 대신
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<User> login(String email, String password) async {
+    final user = await _fallback.login(email, password);
+    // 서버의 사용자는 X-Test-User-Id로 정해지므로 번호를 맞춰 둠
+    return User(
+      userId: int.tryParse(ApiConfig.testUserId) ?? user.userId,
+      email: user.email,
+      nickname: user.nickname,
+      phone: user.phone,
+    );
+  }
+
+  @override
+  Future<bool> isEmailTaken(String email) => _fallback.isEmailTaken(email);
+
+  @override
+  Future<User> signUp({required String email, required String password, required String nickname, required String phone}) =>
+      _fallback.signUp(email: email, password: password, nickname: nickname, phone: phone);
+
+  @override
+  Future<List<Review>> getStoreReviews(int storeId) => _fallback.getStoreReviews(storeId);
+
+  @override
+  Future<List<AddressSearchResult>> searchAddress(String keyword) => _fallback.searchAddress(keyword);
+
+  @override
+  Future<List<Review>> getMyReviews() => _fallback.getMyReviews();
+
+  @override
+  Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname}) =>
+      _fallback.writeReview(order: order, rating: rating, body: body, nickname: nickname);
+
+  // ---------------------------------------------------------------------------
+  // 가게·메뉴 (DUDU-20, 45)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<StoreCategory>> getCategories() async {
+    final data = await _send('GET', '/api/customer/categories') as List<dynamic>;
+    return [
+      for (final json in data.cast<Map<String, dynamic>>())
+        StoreCategory(
+          categoryId: _int(json['categoryId']),
+          name: _str(json['categoryName']),
+          emoji: categoryEmoji(_str(json['categoryName'])),
+        ),
+    ];
+  }
+
+  @override
+  Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'}) async {
+    final data = await _send('GET', '/api/customer/stores', query: {
+      'page': '0',
+      'size': '50',
+      if (categoryId != null) 'categoryId': '$categoryId',
+    }) as List<dynamic>;
+
+    var stores = [for (final json in data.cast<Map<String, dynamic>>()) _storeFromList(json)];
+    for (final store in stores) {
+      _storeCache[store.storeId] = store;
+    }
+
+    // 서버 검색 API가 아직 없어서 받은 목록 안에서 가게 이름·카테고리로 거름
+    final k = keyword?.trim() ?? '';
+    if (k.isNotEmpty) {
+      stores = stores.where((s) => s.storeName.contains(k) || s.categoryName.contains(k)).toList();
+    }
+    if (sort == 'rating') stores.sort((a, b) => b.rating.compareTo(a.rating));
+    return stores;
+  }
+
+  Store _storeFromList(Map<String, dynamic> json) {
+    final categoryName = _str(json['categoryName']);
+    return Store(
+      storeId: _int(json['storeId']),
+      categoryId: 0,
+      categoryName: categoryName,
+      storeName: _str(json['storeName']),
+      storePhone: '',
+      address: '',
+      rating: _double(json['ratingAvg']),
+      reviewCount: _int(json['reviewCount']),
+      distanceM: _int(json['distanceM']),
+      minOrderAmount: _int(json['minOrderAmount']),
+      deliveryFee: _int(json['deliveryFee']),
+      openTime: '',
+      closeTime: '',
+      status: json['status'] as String? ?? 'CLOSED',
+      emoji: categoryEmoji(categoryName),
+    );
+  }
+
+  @override
+  Future<Store> getStore(int storeId) async {
+    final json = await _send('GET', '/api/customer/stores/$storeId') as Map<String, dynamic>;
+    final cached = _storeCache[storeId];
+    final store = Store(
+      storeId: _int(json['storeId']),
+      categoryId: 0,
+      categoryName: cached?.categoryName ?? '',
+      storeName: _str(json['storeName']),
+      storePhone: cached?.storePhone ?? '',
+      address: cached?.address ?? '',
+      rating: _double(json['ratingAvg']),
+      reviewCount: _int(json['reviewCount']),
+      distanceM: cached?.distanceM ?? 0,
+      minOrderAmount: _int(json['minOrderAmount']),
+      deliveryFee: _int(json['deliveryFee']),
+      openTime: _time(json['openTime']),
+      closeTime: _time(json['closeTime']),
+      status: json['status'] as String? ?? 'CLOSED',
+      emoji: cached?.emoji ?? '🍽️',
+    );
+    _storeCache[storeId] = store;
+    return store;
+  }
+
+  @override
+  Future<List<Menu>> getMenus(int storeId) async {
+    final data = await _send('GET', '/api/customer/stores/$storeId/menus') as List<dynamic>;
+    final emoji = _storeCache[storeId]?.emoji ?? '🍽️';
+    return [
+      for (final json in data.cast<Map<String, dynamic>>())
+        Menu(
+          menuId: _int(json['menuId']),
+          storeId: storeId,
+          menuName: _str(json['menuName']),
+          menuCategory: json['representative'] == true ? '대표 메뉴' : '메뉴',
+          price: (json['price'] as num?)?.toInt(),
+          emoji: emoji,
+          description: json['description'] as String?,
+          isSoldOut: json['soldOut'] == true,
+          isRepresentative: json['representative'] == true,
+        ),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // 주소 (DUDU-19)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<Address>> getAddresses() async {
+    final data = await _send('GET', '/api/customer/addresses') as List<dynamic>;
+    return [
+      for (final json in data.cast<Map<String, dynamic>>())
+        Address(
+          addressId: _int(json['addressId']),
+          label: _str(json['label']),
+          address: _str(json['address']),
+          addressDetail: _str(json['addressDetail']),
+          isDefault: json['defaultAddress'] == true,
+        ),
+    ];
+  }
+
+  @override
+  Future<Address> addAddress({
+    required String label,
+    required String address,
+    required String detail,
+    String? jibun,
+    double? lat,
+    double? lng,
+  }) async {
+    if (lat == null || lng == null) {
+      throw ApiException('이 주소는 좌표를 몰라서 저장할 수 없어요. (주소 검색 API 연동 후 가능)', code: 'NO_COORDINATES');
+    }
+    final json = await _send('POST', '/api/customer/addresses', body: {
+      'label': label,
+      'address': address,
+      'addressDetail': detail,
+      'lat': lat,
+      'lng': lng,
+    }) as Map<String, dynamic>;
+    return Address(
+      addressId: _int(json['addressId']),
+      label: _str(json['label']),
+      address: _str(json['address']),
+      addressDetail: _str(json['addressDetail']),
+      isDefault: json['defaultAddress'] == true,
+    );
+  }
+
+  @override
+  Future<void> deleteAddress(int addressId) => _send('DELETE', '/api/customer/addresses/$addressId');
+
+  @override
+  Future<void> setDefaultAddress(int addressId) => _send('PUT', '/api/customer/addresses/$addressId/default');
+
+  // ---------------------------------------------------------------------------
+  // 장바구니 (DUDU-21)
+  // ---------------------------------------------------------------------------
+
+  CartSnapshot _cart(Object? data) {
+    if (data is! Map<String, dynamic>) return CartSnapshot.empty;
+    final storeId = (data['storeId'] as num?)?.toInt();
+    final emoji = _storeCache[storeId]?.emoji ?? '🍽️';
+    final items = [
+      for (final json in (data['items'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+        _cartItem(json, storeId ?? 0, emoji),
+    ];
+    return CartSnapshot(
+      storeId: storeId,
+      storeName: data['storeName'] as String?,
+      items: items,
+      menuAmount: _int(data['menuAmount']),
+      deliveryFee: _int(data['deliveryFee']),
+      totalAmount: _int(data['totalAmount']),
+      minOrderAmount: _int(data['minOrderAmount']),
+      orderable: data['orderable'] == true,
+    );
+  }
+
+  CartItem _cartItem(Map<String, dynamic> json, int storeId, String emoji) {
+    final orderable = json['orderable'] == true;
+    final unitPrice = _int(json['unitPrice']);
+    return CartItem(
+      cartItemId: '${json['cartItemId']}',
+      quantity: _int(json['quantity']),
+      menu: Menu(
+        menuId: _int(json['menuId']),
+        storeId: storeId,
+        menuName: _str(json['menuName']),
+        menuCategory: '',
+        price: orderable || unitPrice > 0 ? unitPrice : null,
+        emoji: emoji,
+        isSoldOut: !orderable, // 품절·숨김·삭제·가격 없음이면 서버가 orderable=false
+      ),
+    );
+  }
+
+  @override
+  Future<CartSnapshot> getCart() async => _cart(await _send('GET', '/api/customer/cart'));
+
+  @override
+  Future<CartSnapshot> addCartItem({required Store store, required Menu menu, required int quantity, bool clearExisting = false}) async {
+    _storeCache.putIfAbsent(store.storeId, () => store);
+    return _cart(await _send('POST', '/api/customer/cart/items', body: {
+      'menuId': menu.menuId,
+      'quantity': quantity,
+      'clearExisting': clearExisting,
+    }));
+  }
+
+  @override
+  Future<CartSnapshot> changeCartQuantity(String cartItemId, int quantity) async =>
+      _cart(await _send('PUT', '/api/customer/cart/items/$cartItemId', body: {'quantity': quantity}));
+
+  @override
+  Future<CartSnapshot> removeCartItem(String cartItemId) async =>
+      _cart(await _send('DELETE', '/api/customer/cart/items/$cartItemId'));
+
+  @override
+  Future<void> clearCart() => _send('DELETE', '/api/customer/cart');
+
+  // ---------------------------------------------------------------------------
+  // 주문 (DUDU-33, 30)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<Order> createOrder({
+    required String orderKey,
+    required Store store,
+    required List<CartItem> items,
+    required Address address,
+    required String paymentMethod,
+    String? requestStore,
+    String? requestRider,
+  }) async {
+    // 서버 요청사항은 한 칸이라 가게·배달 요청을 한 줄로 합침
+    final note = [
+      if (requestStore != null) '가게: $requestStore',
+      if (requestRider != null) '배달: $requestRider',
+    ].join(' / ');
+    // 금액은 보내지 않음. 서버가 장바구니와 DB 가격으로 다시 계산
+    final json = await _send('POST', '/api/customer/orders', body: {
+      'orderKey': orderKey,
+      'addressId': address.addressId,
+      'requestNote': note.isEmpty ? null : note,
+      'paymentMethod': paymentMethod,
+    }) as Map<String, dynamic>;
+    return getOrder(_int(json['orderId']));
+  }
+
+  @override
+  Future<List<Order>> getOrders() async {
+    final data = await _send('GET', '/api/customer/orders', query: {'page': '0', 'size': '50'}) as Map<String, dynamic>;
+    return [
+      for (final json in (data['orders'] as List<dynamic>).cast<Map<String, dynamic>>()) _orderFromSummary(json),
+    ];
+  }
+
+  Order _orderFromSummary(Map<String, dynamic> json) {
+    final orderId = _int(json['orderId']);
+    final storeId = _int(json['storeId']);
+    final createdAt = _date(json['orderedAt']) ?? DateTime.now();
+    final cached = _storeCache[storeId];
+    final total = _int(json['totalAmount']);
+    return Order(
+      orderId: orderId,
+      orderKey: '',
+      orderNo: _orderNo(orderId, createdAt),
+      storeId: storeId,
+      storeName: _str(json['storeName']),
+      storePhone: cached?.storePhone ?? '',
+      storeEmoji: cached?.emoji ?? '🍽️',
+      items: const [], // 목록에는 메뉴가 없음 → 상세 화면에서 getOrder로 채움
+      menuSummary: _str(json['menuSummary']),
+      menuAmount: total, // 목록은 합계만 옴 (상세에서 메뉴 금액·배달비로 나뉨)
+      deliveryFee: 0,
+      deliveryAddress: '',
+      deliveryAddressDetail: '',
+      paymentMethod: 'CARD',
+      status: OrderStatus.fromServer(_str(json['status'])),
+      createdAt: createdAt,
+    );
+  }
+
+  @override
+  Future<Order> getOrder(int orderId) async {
+    final json = await _send('GET', '/api/customer/orders/$orderId') as Map<String, dynamic>;
+    final storeId = _int(json['storeId']);
+    final createdAt = _date(json['orderedAt']) ?? DateTime.now();
+    final cached = _storeCache[storeId];
+    final items = (json['items'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+    return Order(
+      orderId: _int(json['orderId']),
+      orderKey: '',
+      orderNo: _orderNo(orderId, createdAt),
+      storeId: storeId,
+      storeName: _str(json['storeName']),
+      storePhone: cached?.storePhone ?? '',
+      storeEmoji: cached?.emoji ?? '🍽️',
+      items: [
+        for (final item in items)
+          OrderItem(
+            menuId: 0, // 주문 시점 이름·가격만 기록됨 (메뉴가 지워져도 내역은 남게)
+            menuName: _str(item['menuName']),
+            unitPrice: _int(item['unitPrice']),
+            quantity: _int(item['quantity']),
+          ),
+      ],
+      menuAmount: _int(json['menuAmount']),
+      deliveryFee: _int(json['deliveryFee']),
+      deliveryAddress: _str(json['deliveryAddress']),
+      deliveryAddressDetail: _str(json['deliveryAddressDetail']),
+      paymentMethod: json['paymentMethod'] as String? ?? 'CARD',
+      status: OrderStatus.fromServer(_str(json['status'])),
+      createdAt: createdAt,
+      requestNote: json['requestNote'] as String?,
+      cancelReason: json['cancelReason'] as String?,
+    );
+  }
+
+  @override
+  Future<Order> cancelOrder(int orderId) async {
+    await _send('POST', '/api/customer/orders/$orderId/cancel');
+    return getOrder(orderId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 주문 추적 SSE (DUDU-35)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Stream<OrderStatusEvent> watchOrder(int orderId) {
+    late final StreamController<OrderStatusEvent> controller;
+    http.Client? client;
+    StreamSubscription<SseEvent>? subscription;
+    Timer? idleTimer;
+
+    void fail(String message) {
+      if (controller.isClosed) return;
+      controller.addError(ApiException(message, code: 'SSE_DISCONNECTED'));
+      controller.close();
+    }
+
+    // 하트비트(:ping)조차 45초 동안 안 오면 끊긴 연결로 보고 닫음 → AppState가 다시 구독
+    void restartIdleTimer() {
+      idleTimer?.cancel();
+      idleTimer = Timer(_sseIdleLimit, () {
+        client?.close();
+        fail('실시간 연결이 끊겼어요.');
+      });
+    }
+
+    controller = StreamController<OrderStatusEvent>(
+      onListen: () async {
+        final sseClient = createHttpClient(); // 구독마다 따로 → 취소할 때 이 연결만 닫음
+        client = sseClient;
+        try {
+          final request = http.Request('GET', _uri('/api/customer/orders/$orderId/stream'))
+            ..headers['Accept'] = 'text/event-stream'
+            ..headers['X-Test-User-Id'] = ApiConfig.testUserId;
+          final response = await sseClient.send(request).timeout(_timeout);
+          if (response.statusCode != 200) {
+            final body = await response.stream.bytesToString();
+            try {
+              _unwrap(response.statusCode, body);
+              fail('실시간 연결을 열 수 없어요. (${response.statusCode})');
+            } on ApiException catch (e) {
+              if (!controller.isClosed) {
+                controller.addError(e);
+                await controller.close();
+              }
+            }
+            return;
+          }
+          restartIdleTimer();
+          subscription = parseSse(response.stream).listen(
+            (event) {
+              restartIdleTimer();
+              if (event.name != 'order-status' || controller.isClosed) return;
+              final json = jsonDecode(event.data) as Map<String, dynamic>;
+              controller.add(OrderStatusEvent(
+                orderId: _int(json['orderId']),
+                status: OrderStatus.fromServer(_str(json['status'])),
+                cookingMinutes: (json['cookingMinutes'] as num?)?.toInt(),
+                estimatedReadyAt: _date(json['estimatedReadyAt']),
+                reason: json['reason'] as String?,
+              ));
+            },
+            onError: (Object _) => fail('실시간 연결이 끊겼어요.'),
+            onDone: () {
+              idleTimer?.cancel();
+              if (!controller.isClosed) controller.close(); // 서버가 닫음 (끝난 주문·타임아웃)
+            },
+          );
+        } catch (_) {
+          fail('실시간 연결을 열 수 없어요.');
+        }
+      },
+      onCancel: () async {
+        idleTimer?.cancel();
+        await subscription?.cancel();
+        client?.close(); // 화면을 나가면 연결을 끊음 → 서버는 다음 전송·하트비트 때 정리
+      },
+    );
+    return controller.stream;
+  }
+}

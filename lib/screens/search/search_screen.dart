@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import '../../data/mock_data.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../store/store_card.dart';
@@ -25,7 +24,10 @@ class _SearchScreenState extends State<SearchScreen> {
   String _initialKeyword() {
     final id = widget.initialCategoryId;
     if (id == null) return '';
-    return MockData.categories.firstWhere((c) => c.categoryId == id).name;
+    for (final c in AppScope.of(context).app.categories) {
+      if (c.categoryId == id) return c.name;
+    }
+    return '';
   }
 
   @override
@@ -88,7 +90,12 @@ class _SearchScreenState extends State<SearchScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                if (stores == null)
+                if (snapshot.hasError)
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text('${snapshot.error}', style: AppText.caption, textAlign: TextAlign.center),
+                  )
+                else if (stores == null)
                   const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
                 else if (stores.isEmpty)
                   const EmptyView(emoji: '🔍', message: '검색 결과가 없어요.\n다른 키워드로 찾아보세요.')
