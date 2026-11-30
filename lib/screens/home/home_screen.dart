@@ -157,7 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 return Column(
                   children: [
                     for (final s in snapshot.data!) ...[
-                      StoreCard(store: s),
+                      StoreCard(store: s, showFavorite: true),
                       const SizedBox(height: 16),
                     ],
                   ],
