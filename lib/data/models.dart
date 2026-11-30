@@ -3,11 +3,12 @@
 library;
 
 class User {
-  const User({required this.userId, required this.email, required this.nickname, this.phone});
+  const User({required this.userId, required this.loginId, required this.nickname, this.name, this.phone});
 
   final int userId;
-  final String email;
+  final String loginId; // 로그인 아이디 (영문 소문자·숫자 4~20자)
   final String nickname;
+  final String? name;
   final String? phone;
 }
 
@@ -36,10 +37,12 @@ class Store {
     required this.status,
     required this.emoji,
     this.firstOrderFree = false,
+    this.categoryName = '',
   });
 
   final int storeId;
   final int categoryId;
+  final String categoryName; // 서버 가게 목록은 카테고리 이름으로 옴
   final String storeName;
   final String storePhone;
   final String address;
@@ -121,25 +124,61 @@ class Address {
 
 /// 주소 검색 결과
 class AddressSearchResult {
-  const AddressSearchResult({required this.roadAddress, required this.buildingName, required this.zipCode, required this.jibun});
+  const AddressSearchResult({
+    required this.roadAddress,
+    required this.buildingName,
+    required this.zipCode,
+    required this.jibun,
+    this.lat,
+    this.lng,
+  });
 
   final String roadAddress;
   final String buildingName;
   final String zipCode;
   final String jibun;
+  final double? lat; // 서버에 주소를 등록하려면 좌표가 필요함 (주소 검색 API 연동 후 채워짐)
+  final double? lng;
 }
 
 class CartItem {
-  const CartItem({required this.menu, required this.quantity});
+  CartItem({required this.menu, required this.quantity, String? cartItemId})
+      : cartItemId = cartItemId ?? '${menu.menuId}';
 
   final Menu menu;
   final int quantity;
 
-  /// 옵션이 생기면 "메뉴ID:정렬된옵션ID" 형태로 확장
-  String get cartItemId => 'm${menu.menuId}';
+  /// 서버 장바구니 항목 번호 (지금은 메뉴 번호. 옵션이 생기면 서버에서 확장)
+  final String cartItemId;
   int get itemAmount => (menu.price ?? 0) * quantity;
 
-  CartItem copyWith({int? quantity}) => CartItem(menu: menu, quantity: quantity ?? this.quantity);
+  CartItem copyWith({int? quantity}) =>
+      CartItem(menu: menu, quantity: quantity ?? this.quantity, cartItemId: cartItemId);
+}
+
+/// 서버 장바구니 (GET /api/customer/cart 응답). 금액·주문 가능 여부는 서버 계산값
+class CartSnapshot {
+  const CartSnapshot({
+    this.storeId,
+    this.storeName,
+    this.items = const [],
+    this.menuAmount = 0,
+    this.deliveryFee = 0,
+    this.totalAmount = 0,
+    this.minOrderAmount = 0,
+    this.orderable = false,
+  });
+
+  static const empty = CartSnapshot();
+
+  final int? storeId;
+  final String? storeName;
+  final List<CartItem> items;
+  final int menuAmount;
+  final int deliveryFee;
+  final int totalAmount;
+  final int minOrderAmount;
+  final bool orderable;
 }
 
 /// 주문 상태 (DUDU-8 합의안 초안 기준)
@@ -147,20 +186,35 @@ enum OrderStatus {
   pending, // 접수 대기 (화면: 결제완료)
   accepted, // 접수
   cooking, // 조리 중
+  cooked, // 조리 완료 (Sprint 1 서버 흐름은 여기까지)
   delivering, // 배달 중 (로봇 출발)
   arrived, // 로봇 도착
   delivered, // 배달 완료
   canceled, // 고객 취소
   rejected; // 점주 거절
 
-  /// 화면의 5단계 진행 표시 위치 (결제완료·접수·조리 중·배달 중·도착)
+  /// 서버 상태 값(PENDING …) → 앱 상태. 모르는 값은 접수 대기로
+  static OrderStatus fromServer(String value) => switch (value) {
+        'PENDING' => OrderStatus.pending,
+        'ACCEPTED' => OrderStatus.accepted,
+        'COOKING' => OrderStatus.cooking,
+        'COOKED' => OrderStatus.cooked,
+        'DELIVERING' => OrderStatus.delivering,
+        'DELIVERED' => OrderStatus.delivered,
+        'CANCELED' => OrderStatus.canceled,
+        'REJECTED' => OrderStatus.rejected,
+        _ => OrderStatus.pending,
+      };
+
+  /// 화면의 진행 표시 위치 (orderSteps 순서)
   int get step => switch (this) {
         OrderStatus.pending => 0,
         OrderStatus.accepted => 1,
         OrderStatus.cooking => 2,
-        OrderStatus.delivering => 3,
-        OrderStatus.arrived => 4,
-        OrderStatus.delivered => 4,
+        OrderStatus.cooked => 3,
+        OrderStatus.delivering => 4,
+        OrderStatus.arrived => 5,
+        OrderStatus.delivered => 5,
         OrderStatus.canceled => 0,
         OrderStatus.rejected => 0,
       };
@@ -177,7 +231,7 @@ enum OrderStatus {
       };
 }
 
-const orderSteps = ['결제완료', '접수', '조리 중', '배달 중', '도착'];
+const orderSteps = ['접수 대기', '접수', '조리 중', '조리 완료', '배달 중', '도착'];
 
 class OrderItem {
   const OrderItem({required this.menuId, required this.menuName, required this.unitPrice, required this.quantity});
@@ -213,6 +267,10 @@ class Order {
     this.reviewed = false,
     this.robotName = '띱로봇 #A-07',
     this.remainingMeters,
+    this.menuSummary,
+    this.requestNote,
+    this.estimatedReadyAt,
+    this.cancelReason,
   });
 
   final int orderId;
@@ -236,10 +294,15 @@ class Order {
   final bool reviewed;
   final String robotName;
   final int? remainingMeters;
+  final String? menuSummary; // 주문 목록 응답의 "후라이드 외 2개" (목록에는 items가 없음)
+  final String? requestNote; // 서버 요청사항 (가게·배달 요청을 합친 한 줄)
+  final DateTime? estimatedReadyAt; // 조리 예상 완료 시각 (접수 때 서버가 계산)
+  final String? cancelReason; // 거절·취소 사유
 
   int get totalPrice => menuAmount + deliveryFee;
 
   String get itemSummary {
+    if (items.isEmpty) return menuSummary ?? '';
     final first = items.first;
     final rest = items.length - 1;
     return rest > 0 ? '${first.menuName} 외 $rest개' : '${first.menuName} ${first.quantity}개';
@@ -252,6 +315,8 @@ class Order {
     bool? reviewed,
     DateTime? estimatedArrivalAt,
     int? remainingMeters,
+    DateTime? estimatedReadyAt,
+    String? cancelReason,
   }) =>
       Order(
         orderId: orderId,
@@ -275,6 +340,10 @@ class Order {
         reviewed: reviewed ?? this.reviewed,
         robotName: robotName,
         remainingMeters: remainingMeters ?? this.remainingMeters,
+        menuSummary: menuSummary,
+        requestNote: requestNote,
+        estimatedReadyAt: estimatedReadyAt ?? this.estimatedReadyAt,
+        cancelReason: cancelReason ?? this.cancelReason,
       );
 }
 
@@ -302,4 +371,35 @@ class Review {
   final DateTime createdAt;
   final int? orderId;
   final String? reply;
+}
+
+/// SSE order-status 이벤트 (DUDU-35)
+class OrderStatusEvent {
+  const OrderStatusEvent({
+    required this.orderId,
+    required this.status,
+    this.cookingMinutes,
+    this.estimatedReadyAt,
+    this.reason,
+  });
+
+  final int orderId;
+  final OrderStatus status;
+  final int? cookingMinutes;
+  final DateTime? estimatedReadyAt;
+  final String? reason;
+}
+
+/// 카테고리 이름 → 임시 아이콘 (서버 카테고리에는 아이콘이 없음)
+String categoryEmoji(String name) {
+  const table = {
+    '한식': '🍚', '중식': '🥟', '일식': '🍣', '치킨': '🍗', '피자': '🍕', '분식': '🍢',
+    '카페': '☕', '디저트': '🍰', '패스트': '🍔', '버거': '🍔', '양식': '🍝', '족발': '🐷',
+    '보쌈': '🐷', '고기': '🥩', '회': '🐟', '해산물': '🦐', '야식': '🌙', '도시락': '🍱',
+    '아시안': '🍜', '찜': '🍲', '탕': '🍲', '샐러드': '🥗',
+  };
+  for (final entry in table.entries) {
+    if (name.contains(entry.key)) return entry.value;
+  }
+  return '🍽️';
 }

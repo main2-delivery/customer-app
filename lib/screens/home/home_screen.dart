@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import '../../data/mock_data.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
@@ -86,7 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSpacing: 12,
               childAspectRatio: 0.9,
               children: [
-                for (final c in MockData.categories)
+                for (final c in app.categories.take(8))
                   InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () => MainShell.switchTab(context, 1, categoryId: c.categoryId),
@@ -136,6 +135,19 @@ class _HomeScreenState extends State<HomeScreen> {
             FutureBuilder<List<Store>>(
               future: _stores,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  // 예: 기본 배달 주소가 없으면 서버가 가게 목록을 줄 수 없음
+                  return Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      children: [
+                        Text('${snapshot.error}', style: AppText.caption, textAlign: TextAlign.center),
+                        const SizedBox(height: 8),
+                        TextButton(onPressed: () => setState(_load), child: const Text('다시 시도')),
+                      ],
+                    ),
+                  );
+                }
                 if (!snapshot.hasData) {
                   return const Padding(
                     padding: EdgeInsets.all(40),

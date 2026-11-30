@@ -1,79 +1,145 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/api.dart';
 import '../data/models.dart';
 
-enum AddToCartResult { added, storeMismatch, unavailable, quantityExceeded }
+enum AddToCartResult { added, storeMismatch, unavailable, quantityExceeded, failed }
 
-/// 장바구니 상태 (DUDU-21 규칙)
-/// - 가게당 장바구니 1개: 다른 가게 메뉴는 clearExisting=true일 때만 비우고 담음
-/// - 같은 메뉴는 수량만 증가, 메뉴당 최대 99개
-/// - 품절·가격 미정 메뉴는 담을 수 없음
-/// 지금은 앱 메모리에만 있고, 백엔드가 나오면 /api/customer/cart 와 동기화한다.
+/// 장바구니 상태 (DUDU-21, DUDU-47)
+/// - 장바구니는 서버(Redis)에 있음 → 앱을 껐다 켜도, 다른 기기에서도 그대로
+/// - 금액·최소주문·주문 가능 여부는 서버가 계산한 값을 그대로 보여 줌
+/// - 규칙(가게당 1개, 같은 메뉴는 수량 증가, 최대 99개, 품절 불가)도 서버가 판단하고, 앱은 결과만 안내
 class CartController extends ChangeNotifier {
+  CartController(this.api);
+
   static const maxQuantity = 99;
 
+  final DdipApi api;
+
+  CartSnapshot _cart = CartSnapshot.empty;
   Store? _store;
-  final List<CartItem> _items = [];
+  bool _loading = false;
+
+  /// 마지막으로 실패한 이유 (화면에서 토스트로 보여 줄 때)
+  String? lastError;
 
   Store? get store => _store;
-  List<CartItem> get items => List.unmodifiable(_items);
-  bool get isEmpty => _items.isEmpty;
+  List<CartItem> get items => List.unmodifiable(_cart.items);
+  bool get isEmpty => _cart.items.isEmpty;
+  bool get loading => _loading;
 
-  int get totalCount => _items.fold(0, (sum, i) => sum + i.quantity);
-  int get menuAmount => _items.fold(0, (sum, i) => sum + i.itemAmount);
-  int get deliveryFee => _store?.deliveryFee ?? 0;
-  int get totalAmount => isEmpty ? 0 : menuAmount + deliveryFee;
-  int get minOrderAmount => _store?.minOrderAmount ?? 0;
+  int get totalCount => _cart.items.fold(0, (sum, i) => sum + i.quantity);
+  int get menuAmount => _cart.menuAmount;
+  int get deliveryFee => isEmpty ? 0 : _cart.deliveryFee;
+  int get totalAmount => isEmpty ? 0 : _cart.totalAmount;
+  int get minOrderAmount => _cart.minOrderAmount;
   int get remainingToMinOrder => (minOrderAmount - menuAmount).clamp(0, minOrderAmount);
   bool get meetsMinOrder => !isEmpty && remainingToMinOrder == 0;
-  bool get hasUnavailable => _items.any((i) => !i.menu.canOrder);
-  bool get orderable => meetsMinOrder && !hasUnavailable && (_store?.isOpen ?? false);
+  bool get hasUnavailable => _cart.items.any((i) => !i.menu.canOrder);
+  bool get orderable => !isEmpty && _cart.orderable;
 
   /// 주문 버튼을 막는 이유 (없으면 null)
   String? get blockReason {
     if (isEmpty) return '장바구니가 비어 있어요';
-    if (!(_store?.isOpen ?? false)) return '지금은 주문할 수 없는 가게예요';
     if (hasUnavailable) return '품절된 메뉴를 빼주세요';
     if (!meetsMinOrder) return '최소 주문 금액까지 $remainingToMinOrder원 남았어요';
+    if (!_cart.orderable) return '지금은 주문할 수 없는 가게예요';
     return null;
   }
 
-  AddToCartResult add(Store store, Menu menu, int quantity, {bool clearExisting = false}) {
+  /// 서버 장바구니 다시 읽기 (로그인 직후, 주문 실패 후 등)
+  Future<void> refresh() async {
+    _loading = true;
+    notifyListeners();
+    try {
+      await _apply(await api.getCart());
+      lastError = null;
+    } on ApiException catch (e) {
+      lastError = e.message;
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AddToCartResult> add(Store store, Menu menu, int quantity, {bool clearExisting = false}) async {
     if (!menu.canOrder || !store.isOpen) return AddToCartResult.unavailable;
-    if (_store != null && _store!.storeId != store.storeId) {
-      if (!clearExisting) return AddToCartResult.storeMismatch;
-      _items.clear();
+    try {
+      final snapshot = await api.addCartItem(store: store, menu: menu, quantity: quantity, clearExisting: clearExisting);
+      _store = store;
+      await _apply(snapshot);
+      lastError = null;
+      return AddToCartResult.added;
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return switch (e.code) {
+        'CART_STORE_MISMATCH' => AddToCartResult.storeMismatch,
+        'CART_QUANTITY_EXCEEDED' => AddToCartResult.quantityExceeded,
+        'CART_MENU_UNAVAILABLE' || 'CART_STORE_CLOSED' || 'CART_MENU_NOT_FOUND' => AddToCartResult.unavailable,
+        _ => AddToCartResult.failed,
+      };
     }
-    final index = _items.indexWhere((i) => i.menu.menuId == menu.menuId);
-    final current = index >= 0 ? _items[index].quantity : 0;
-    if (current + quantity > maxQuantity) return AddToCartResult.quantityExceeded;
-
-    _store = store;
-    if (index >= 0) {
-      _items[index] = _items[index].copyWith(quantity: current + quantity);
-    } else {
-      _items.add(CartItem(menu: menu, quantity: quantity));
-    }
-    notifyListeners();
-    return AddToCartResult.added;
   }
 
-  void changeQuantity(String cartItemId, int quantity) {
-    final index = _items.indexWhere((i) => i.cartItemId == cartItemId);
-    if (index < 0) return;
-    _items[index] = _items[index].copyWith(quantity: quantity.clamp(1, maxQuantity));
-    notifyListeners();
-  }
+  Future<void> changeQuantity(String cartItemId, int quantity) =>
+      _run(() => api.changeCartQuantity(cartItemId, quantity.clamp(1, maxQuantity)));
 
-  void remove(String cartItemId) {
-    _items.removeWhere((i) => i.cartItemId == cartItemId);
-    if (_items.isEmpty) _store = null;
-    notifyListeners();
-  }
+  Future<void> remove(String cartItemId) => _run(() => api.removeCartItem(cartItemId));
 
-  void clear() {
-    _items.clear();
+  /// 서버 장바구니까지 비움 (전체 삭제 버튼)
+  Future<void> clear() => _run(() async {
+        await api.clearCart();
+        return CartSnapshot.empty;
+      });
+
+  /// 화면 상태만 비움 (로그아웃, 주문 직후 — 서버는 주문이 저장되면 스스로 비움)
+  void reset() {
+    _cart = CartSnapshot.empty;
     _store = null;
+    lastError = null;
     notifyListeners();
   }
+
+  Future<void> _run(Future<CartSnapshot> Function() action) async {
+    try {
+      await _apply(await action());
+      lastError = null;
+    } on ApiException catch (e) {
+      lastError = e.message;
+      await refresh(); // 실패하면 서버 상태로 다시 맞춤
+    }
+  }
+
+  Future<void> _apply(CartSnapshot snapshot) async {
+    _cart = snapshot;
+    final storeId = snapshot.storeId;
+    if (storeId == null) {
+      _store = null;
+    } else if (_store?.storeId != storeId) {
+      // 다른 기기에서 담았거나 앱을 새로 켠 경우: 가게 정보를 다시 가져옴
+      try {
+        _store = await api.getStore(storeId);
+      } on ApiException {
+        _store = _fallbackStore(snapshot);
+      }
+    }
+    notifyListeners();
+  }
+
+  Store _fallbackStore(CartSnapshot c) => Store(
+        storeId: c.storeId!,
+        categoryId: 0,
+        storeName: c.storeName ?? '',
+        storePhone: '',
+        address: '',
+        rating: 0,
+        reviewCount: 0,
+        distanceM: 0,
+        minOrderAmount: c.minOrderAmount,
+        deliveryFee: c.deliveryFee,
+        openTime: '',
+        closeTime: '',
+        status: 'OPEN',
+        emoji: '🍽️',
+      );
 }

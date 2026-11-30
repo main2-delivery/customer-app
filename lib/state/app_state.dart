@@ -4,14 +4,19 @@ import 'package:flutter/foundation.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import 'cart_controller.dart';
 
-/// 로그인 사용자, 주소, 찜, 주문, 리뷰 상태
+/// 로그인 사용자, 카테고리, 주소, 찜, 주문, 리뷰 상태
 class AppState extends ChangeNotifier {
-  AppState(this.api);
+  AppState(this.api, {this.cart});
 
   final DdipApi api;
 
+  /// 로그인·로그아웃 때 서버 장바구니를 다시 읽거나 화면에서 비우려고 연결
+  final CartController? cart;
+
   User? user;
+  List<StoreCategory> categories = [];
   List<Address> addresses = [];
   List<Order> orders = [];
   List<Review> myReviews = [];
@@ -33,32 +38,76 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  // ---------- 인증 ----------
-  Future<void> login(String email, String password) async {
-    user = await api.login(email, password);
+  // ---------- 인증 (쿠키 로그인, DUDU-13·32) ----------
+  Future<void> login(String loginId, String password) async {
+    user = await api.login(loginId, password);
     await refreshAll();
   }
 
+  /// 앱 시작 시: 쿠키가 남아 있으면 그대로 로그인 상태로 (새로고침해도 로그인 유지)
+  Future<bool> restoreSession() async {
+    try {
+      final me = await api.me();
+      if (me == null) return false;
+      user = me;
+      await refreshAll();
+      return true;
+    } on ApiException {
+      return false; // 서버에 못 닿으면 로그인 화면으로
+    }
+  }
+
+  /// 가입 후 바로 로그인 (서버 가입 API는 쿠키를 주지 않음)
   Future<void> signUp({
-    required String email,
+    required String loginId,
     required String password,
+    required String name,
     required String nickname,
     required String phone,
   }) async {
-    user = await api.signUp(email: email, password: password, nickname: nickname, phone: phone);
-    await refreshAll();
+    await api.signUp(loginId: loginId, password: password, name: name, nickname: nickname, phone: phone);
+    await login(loginId, password);
   }
 
+  /// 사용자가 누른 로그아웃: 서버 쿠키·리프레시 폐기 + 화면 상태 비움
   void logout() {
+    api.logout();
+    clearSession();
+  }
+
+  /// 화면 상태만 비움 (로그인이 만료됐을 때 등)
+  void clearSession() {
     user = null;
+    addresses = [];
+    orders = [];
+    myReviews = [];
+    _stopAllTracking();
+    cart?.reset();
     notifyListeners();
   }
 
+  /// 로그인 직후·앱 시작 시 한 번에 불러오기
+  /// 하나가 실패해도(예: 아직 쿠키 로그인을 지원하지 않는 API) 로그인은 유지하고 나머지는 계속 불러옴
   Future<void> refreshAll() async {
-    addresses = await api.getAddresses();
-    orders = await api.getOrders();
-    myReviews = await api.getMyReviews();
+    categories = await _tryLoad(api.getCategories, categories);
+    addresses = await _tryLoad(api.getAddresses, addresses);
+    orders = await _tryLoad(api.getOrders, orders);
+    myReviews = await _tryLoad(api.getMyReviews, myReviews);
     notifyListeners();
+    await cart?.refresh();
+  }
+
+  /// 마지막으로 실패한 불러오기 이유 (디버깅·안내용)
+  String? lastLoadError;
+
+  Future<T> _tryLoad<T>(Future<T> Function() load, T fallback) async {
+    try {
+      return await load();
+    } on ApiException catch (e) {
+      lastLoadError = e.message;
+      debugPrint('불러오기 실패: ${e.code} ${e.message}');
+      return fallback;
+    }
   }
 
   // ---------- 주소 ----------
@@ -74,8 +123,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Address> addAddress({required String label, required String address, required String detail, String? jibun}) async {
-    final created = await api.addAddress(label: label, address: address, detail: detail, jibun: jibun);
+  Future<Address> addAddress({
+    required String label,
+    required String address,
+    required String detail,
+    String? jibun,
+    double? lat,
+    double? lng,
+  }) async {
+    final created = await api.addAddress(label: label, address: address, detail: detail, jibun: jibun, lat: lat, lng: lng);
     addresses = await api.getAddresses();
     notifyListeners();
     return created;
@@ -109,52 +165,95 @@ class AppState extends ChangeNotifier {
       requestRider: requestRider,
     );
     orders = await api.getOrders();
-    notifyListeners();
+    _upsertOrder(order); // 목록 항목을 메뉴까지 있는 상세로 바꿔 둠
     return order;
   }
 
   Future<Order> cancelOrder(int orderId) async {
     final canceled = await api.cancelOrder(orderId);
     orders = await api.getOrders();
-    notifyListeners();
+    _upsertOrder(canceled);
     return canceled;
   }
 
-  // ---------- 주문 상태 시뮬레이션 (서버 SSE 대신) ----------
-  final Map<int, Timer> _simulations = {};
+  /// 주문 목록에는 메뉴가 없어서, 상세·추적 화면에 들어가면 한 번 상세를 받아 채움
+  final Set<int> _loadingOrders = {};
 
-  static const _flow = [
-    OrderStatus.pending,
-    OrderStatus.accepted,
-    OrderStatus.cooking,
-    OrderStatus.delivering,
-    OrderStatus.arrived,
-  ];
+  void ensureOrderDetail(int orderId) {
+    final order = orderById(orderId);
+    if (order != null && order.items.isNotEmpty) return;
+    loadOrder(orderId);
+  }
 
-  /// 점주 접수 → 조리 → 로봇 출발 → 도착을 몇 초 간격으로 흉내 냄
-  /// 실제 연동 시: GET /api/customer/orders/{id}/stream (SSE)로 교체
+  Future<void> loadOrder(int orderId) async {
+    if (!_loadingOrders.add(orderId)) return; // 이미 받는 중
+    try {
+      _upsertOrder(await api.getOrder(orderId));
+    } on ApiException {
+      // 목록에 있는 요약으로 계속 보여 줌
+    } finally {
+      _loadingOrders.remove(orderId);
+    }
+  }
+
+  // ---------- 주문 상태 실시간 추적 (SSE, DUDU-35·48) ----------
+  final Map<int, StreamSubscription<OrderStatusEvent>> _subscriptions = {};
+  final Map<int, Timer> _reconnectTimers = {};
+  final Set<int> _watching = {}; // 추적 화면이 열려 있는 주문
+
+  /// 추적 화면에 들어오면 구독. 구독하면 서버가 현재 상태부터 보내 줌
   void startTracking(int orderId) {
-    if (_simulations.containsKey(orderId)) return;
-    final mock = api;
-    if (mock is! MockDdipApi) return;
-    _simulations[orderId] = Timer.periodic(const Duration(seconds: 6), (timer) {
-      final order = orderById(orderId);
-      if (order == null || order.status.isFinished || order.status == OrderStatus.arrived) {
-        timer.cancel();
-        _simulations.remove(orderId);
-        return;
-      }
-      final index = _flow.indexOf(order.status);
-      final next = _flow[(index + 1).clamp(0, _flow.length - 1)];
-      _replaceOrder(mock.advanceOrder(orderId, next));
-    });
+    if (!_watching.add(orderId)) return;
+    loadOrder(orderId);
+    _subscribe(orderId);
   }
 
+  /// 추적 화면을 나가면 연결 정리 (연결이 쌓이지 않게)
   void stopTracking(int orderId) {
-    _simulations.remove(orderId)?.cancel();
+    _watching.remove(orderId);
+    _reconnectTimers.remove(orderId)?.cancel();
+    _subscriptions.remove(orderId)?.cancel();
   }
 
-  /// 로봇 보관함 열기 → 수령 완료 (Sprint 2: PIN 인증)
+  void _subscribe(int orderId) {
+    _subscriptions[orderId]?.cancel();
+    _subscriptions[orderId] = api.watchOrder(orderId).listen(
+      _applyEvent,
+      onError: (Object _) {}, // 끊김은 onDone에서 다시 연결
+      onDone: () {
+        _subscriptions.remove(orderId);
+        final order = orderById(orderId);
+        if (!_watching.contains(orderId) || (order != null && order.status.isFinished)) return;
+        // 네트워크가 끊겼거나 앱이 백그라운드에 갔다 옴 → 3초 뒤 다시 구독 (현재 상태부터 다시 받음)
+        _reconnectTimers[orderId]?.cancel();
+        _reconnectTimers[orderId] = Timer(const Duration(seconds: 3), () {
+          _reconnectTimers.remove(orderId);
+          if (_watching.contains(orderId)) _subscribe(orderId);
+        });
+      },
+    );
+  }
+
+  void _applyEvent(OrderStatusEvent event) {
+    final order = orderById(event.orderId);
+    if (order == null) {
+      loadOrder(event.orderId);
+      return;
+    }
+    _replaceOrder(order.copyWith(
+      status: event.status,
+      estimatedReadyAt: event.estimatedReadyAt, // 화면은 접수·조리 중일 때만 보여 줌
+      cancelReason: event.reason,
+    ));
+  }
+
+  void _stopAllTracking() {
+    for (final id in _watching.toList()) {
+      stopTracking(id);
+    }
+  }
+
+  /// 로봇 보관함 열기 → 수령 완료 (Sprint 2: PIN 인증. 지금은 목 모드에서만)
   void completePickup(int orderId) {
     final mock = api;
     if (mock is MockDdipApi) _replaceOrder(mock.advanceOrder(orderId, OrderStatus.delivered));
@@ -165,19 +264,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _upsertOrder(Order order) {
+    final exists = orders.any((o) => o.orderId == order.orderId);
+    orders = exists
+        ? [for (final o in orders) o.orderId == order.orderId ? order : o]
+        : [order, ...orders];
+    notifyListeners();
+  }
+
   // ---------- 리뷰 ----------
   Future<void> writeReview({required Order order, required int rating, required String body}) async {
     await api.writeReview(order: order, rating: rating, body: body, nickname: user?.nickname ?? '띱러버');
     myReviews = await api.getMyReviews();
-    orders = await api.getOrders();
-    notifyListeners();
+    _replaceOrder(order.copyWith(reviewed: true));
   }
 
   @override
   void dispose() {
-    for (final t in _simulations.values) {
-      t.cancel();
-    }
+    _stopAllTracking();
     super.dispose();
   }
 }

@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/api.dart';
 import '../../state/app_scope.dart';
 import '../main_shell.dart';
 
-/// USR-01_회원가입 / USR-01_회원가입_이메일중복
+/// USR-01_회원가입 (DUDU-13: 아이디·비밀번호·이름·닉네임·휴대폰)
+/// 형식은 화면에서 먼저 확인하고, 아이디·닉네임·휴대폰 중복은 가입할 때 서버가 알려 줌
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
 
@@ -14,68 +16,89 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
-  final _email = TextEditingController();
+  final _loginId = TextEditingController();
   final _password = TextEditingController();
   final _passwordConfirm = TextEditingController();
+  final _name = TextEditingController();
   final _nickname = TextEditingController();
   final _phone = TextEditingController();
 
-  bool? _emailAvailable; // null: 확인 전
-  String? _emailError;
   bool _loading = false;
+  String? _serverError; // 서버가 알려 준 실패 이유 (중복 등)
+  String? _serverErrorCode;
 
-  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-  static final _passwordPattern = RegExp(r'^(?=.*[A-Za-z])(?=.*\d).{8,}$');
+  // 서버(CustomerSignupRequest)와 같은 규칙
+  static final _loginIdPattern = RegExp(r'^[a-z0-9]{4,20}$');
+  static final _passwordPattern = RegExp(r'^(?=.*[a-z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\S{8,64}$');
 
   @override
   void dispose() {
-    for (final c in [_email, _password, _passwordConfirm, _nickname, _phone]) {
+    for (final c in [_loginId, _password, _passwordConfirm, _name, _nickname, _phone]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  String? get _loginIdError {
+    if (_serverErrorCode == 'AUTH_LOGIN_ID_DUPLICATED') return _serverError;
+    final v = _loginId.text;
+    return v.isEmpty || _loginIdPattern.hasMatch(v) ? null : '영문 소문자·숫자 4~20자로 입력해주세요';
+  }
+
   String? get _passwordError =>
-      _password.text.isEmpty || _passwordPattern.hasMatch(_password.text) ? null : '영문·숫자 포함 8자 이상으로 입력해주세요';
+      _password.text.isEmpty || _passwordPattern.hasMatch(_password.text) ? null : '영문 소문자·숫자·특수문자 포함 8자 이상 (공백 없이)';
 
   String? get _confirmError =>
       _passwordConfirm.text.isEmpty || _passwordConfirm.text == _password.text ? null : '비밀번호가 일치하지 않아요';
 
+  String? get _nicknameError {
+    if (_serverErrorCode == 'AUTH_NICKNAME_DUPLICATED') return _serverError;
+    final length = _nickname.text.trim().length;
+    return _nickname.text.isEmpty || (length >= 2 && length <= 20) ? null : '닉네임은 2~20자예요';
+  }
+
+  String? get _phoneError =>
+      _serverErrorCode == 'AUTH_PHONE_DUPLICATED' || _serverErrorCode == 'AUTH_INVALID_PHONE' ? _serverError : null;
+
   bool get _canSubmit =>
-      _emailAvailable == true &&
+      _loginIdPattern.hasMatch(_loginId.text) &&
       _passwordPattern.hasMatch(_password.text) &&
       _password.text == _passwordConfirm.text &&
-      _nickname.text.trim().isNotEmpty &&
+      _name.text.trim().isNotEmpty &&
+      _nicknameError == null &&
+      _nickname.text.trim().length >= 2 &&
       _phone.text.trim().length >= 10;
 
-  Future<void> _checkEmail() async {
-    final email = _email.text.trim();
-    if (!_emailPattern.hasMatch(email)) {
-      setState(() {
-        _emailAvailable = false;
-        _emailError = '이메일 형식을 확인해주세요';
-      });
-      return;
-    }
-    final taken = await AppScope.of(context).api.isEmailTaken(email);
-    if (!mounted) return;
-    setState(() {
-      _emailAvailable = !taken;
-      _emailError = taken ? '이미 사용 중인 이메일입니다' : null;
-    });
+  void _clearServerError() {
+    _serverError = null;
+    _serverErrorCode = null;
   }
 
   Future<void> _submit() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _clearServerError();
+    });
     try {
       await AppScope.of(context).app.signUp(
-            email: _email.text,
+            loginId: _loginId.text,
             password: _password.text,
-            nickname: _nickname.text.trim(),
-            phone: _phone.text.trim(),
+            name: _name.text,
+            nickname: _nickname.text,
+            phone: _phone.text,
           );
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const MainShell()), (_) => false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _serverError = e.message;
+        _serverErrorCode = e.code;
+      });
+      // 칸에 붙일 수 없는 에러(형식 검사 등)는 토스트로
+      if (_loginIdError != e.message && _nicknameError != e.message && _phoneError != e.message) {
+        showToast(context, e.message);
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -91,30 +114,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
           const Text('반가워요!\n띱 가족이 되어주세요', style: AppText.headline),
           const SizedBox(height: 28),
           AppInput(
-            label: '이메일',
-            hint: '이메일을 입력해주세요',
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            errorText: _emailError,
-            helperText: _emailAvailable == true ? '사용할 수 있는 이메일이에요' : '사용할 이메일을 입력하고 중복확인하세요',
-            onChanged: (_) => setState(() {
-              _emailAvailable = null;
-              _emailError = null;
-            }),
-            suffix: TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: AppColors.primaryLight,
-                foregroundColor: AppColors.primary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              onPressed: _checkEmail,
-              child: const Text('중복확인', style: TextStyle(fontSize: 13)),
-            ),
+            label: '아이디',
+            hint: '영문 소문자·숫자 4~20자',
+            controller: _loginId,
+            errorText: _loginIdError,
+            onChanged: (_) => setState(_clearServerError),
           ),
           const SizedBox(height: 20),
           AppInput(
             label: '비밀번호',
-            hint: '영문·숫자 포함 8자 이상',
+            hint: '영문 소문자·숫자·특수문자 포함 8자 이상',
             controller: _password,
             obscure: true,
             errorText: _passwordError,
@@ -130,14 +139,23 @@ class _SignUpScreenState extends State<SignUpScreen> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 20),
-          AppInput(label: '닉네임', hint: '띱러버', controller: _nickname, onChanged: (_) => setState(() {})),
+          AppInput(label: '이름', hint: '홍길동', controller: _name, onChanged: (_) => setState(() {})),
+          const SizedBox(height: 20),
+          AppInput(
+            label: '닉네임',
+            hint: '띱러버 (2~20자)',
+            controller: _nickname,
+            errorText: _nicknameError,
+            onChanged: (_) => setState(_clearServerError),
+          ),
           const SizedBox(height: 20),
           AppInput(
             label: '휴대폰 번호',
             hint: '010-1234-5678',
             controller: _phone,
             keyboardType: TextInputType.phone,
-            onChanged: (_) => setState(() {}),
+            errorText: _phoneError,
+            onChanged: (_) => setState(_clearServerError),
           ),
         ],
       ),

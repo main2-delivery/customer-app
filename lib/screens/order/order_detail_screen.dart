@@ -20,8 +20,9 @@ class OrderDetailScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) {
+        app.ensureOrderDetail(orderId); // 목록에는 메뉴가 없어서 상세를 한 번 받아 옴
         final order = app.orderById(orderId);
-        if (order == null) return const Scaffold(body: Center(child: Text('주문을 찾을 수 없어요')));
+        if (order == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final status = order.status;
         final statusColor = status.isCanceledLike
             ? AppColors.danger
@@ -73,7 +74,7 @@ class OrderDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              if (order.requestStore != null || order.requestRider != null) ...[
+              if (order.requestStore != null || order.requestRider != null || order.requestNote != null) ...[
                 const SizedBox(height: 14),
                 SectionBox(
                   child: Column(
@@ -83,6 +84,7 @@ class OrderDetailScreen extends StatelessWidget {
                       const SizedBox(height: 10),
                       if (order.requestStore != null) Text('가게 · ${order.requestStore}', style: AppText.body),
                       if (order.requestRider != null) Text('배달 · ${order.requestRider}', style: AppText.body),
+                      if (order.requestNote != null) Text(order.requestNote!, style: AppText.body),
                     ],
                   ),
                 ),

@@ -57,12 +57,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         requestStore: _requestStore.text.trim().isEmpty ? null : _requestStore.text.trim(),
         requestRider: _requestRider.text.trim().isEmpty ? null : _requestRider.text.trim(),
       );
-      cart.clear();
+      cart.reset(); // 서버는 주문이 저장되면 장바구니를 스스로 비움
       if (!mounted) return;
       final navigator = Navigator.of(context);
       navigator.popUntil((route) => route.isFirst);
       navigator.push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: order.orderId)));
     } on ApiException catch (e) {
+      // 그사이 품절·가격 변경·최소금액 미달이 생겼을 수 있음 → 서버 장바구니로 다시 맞춤
+      await cart.refresh();
       if (!mounted) return;
       setState(() => _paying = false);
       await showDialog<void>(
