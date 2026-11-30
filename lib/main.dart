@@ -5,6 +5,7 @@ import 'data/api.dart';
 import 'data/api_config.dart';
 import 'data/http_api.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/auth/start_screen.dart';
 import 'state/app_scope.dart';
 import 'state/app_state.dart';
 import 'state/cart_controller.dart';
@@ -13,16 +14,30 @@ void main() {
   // 기본은 실제 서버. 서버 없이 화면만 볼 때: flutter run -d chrome --dart-define=USE_MOCK=true
   final DdipApi api = ApiConfig.useMock ? MockDdipApi() : HttpDdipApi();
   final cart = CartController(api);
+  final app = AppState(api, cart: cart);
+
+  // 재발급까지 실패하면(로그인 만료) 로그인 화면으로
+  api.onUnauthorized = () {
+    if (!app.isLoggedIn) return;
+    app.clearSession();
+    appNavigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen(notice: '로그인이 만료되었어요. 다시 로그인해주세요.')),
+      (_) => false,
+    );
+  };
 
   runApp(
     AppScope(
       api: api,
-      app: AppState(api, cart: cart),
+      app: app,
       cart: cart,
       child: const DdipApp(),
     ),
   );
 }
+
+/// 화면 밖(로그인 만료 처리)에서 화면을 바꾸기 위한 키
+final appNavigatorKey = GlobalKey<NavigatorState>();
 
 class DdipApp extends StatelessWidget {
   const DdipApp({super.key});
@@ -31,6 +46,7 @@ class DdipApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: '띱',
+      navigatorKey: appNavigatorKey,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       // 웹(크롬)에서 볼 때도 휴대폰 폭으로 보이게
@@ -43,7 +59,7 @@ class DdipApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const LoginScreen(),
+      home: const StartScreen(), // 쿠키로 로그인 유지 확인 → 홈 또는 로그인
     );
   }
 }

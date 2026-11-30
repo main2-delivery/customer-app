@@ -37,7 +37,7 @@ class MyScreen extends StatelessWidget {
                   children: [
                     Text('${app.user?.nickname ?? '손님'}님, 반가워요!', style: AppText.subtitle),
                     const SizedBox(height: 12),
-                    Text(app.user?.email ?? '', style: AppText.caption),
+                    Text(app.user?.loginId ?? '', style: AppText.caption),
                   ],
                 ),
               ),

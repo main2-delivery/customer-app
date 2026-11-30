@@ -18,7 +18,19 @@ void main() {
     await tester.pumpWidget(
       AppScope(api: api, app: AppState(api, cart: cart), cart: cart, child: const DdipApp()),
     );
+    await tester.pumpAndSettle(); // 시작 화면이 로그인 여부(me) 확인 후 이동
     expect(find.text('로그인'), findsWidgets);
+  });
+
+  test('로그인하면 로그인 유지 확인(me)에 내 정보가 나온다', () async {
+    final api = MockDdipApi();
+    final app = AppState(api, cart: CartController(api));
+    expect(await app.restoreSession(), isFalse); // 아직 로그인 전
+    await app.login('ddipuser', 'ddip1234!');
+    expect(app.user?.loginId, 'ddipuser');
+    expect(await AppState(api).restoreSession(), isTrue); // 새로 켜도 유지 (서버 쿠키 역할)
+    app.logout();
+    expect(await api.me(), isNull);
   });
 
   // 목 API는 서버(DUDU-21) 규칙을 그대로 흉내 냄 → 컨트롤러가 서버 결과를 제대로 다루는지 확인
