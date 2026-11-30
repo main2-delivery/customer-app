@@ -11,8 +11,11 @@ import 'models.dart';
 
 /// 실제 백엔드(customer-server)와 통신하는 API
 ///
-/// 서버에 아직 없는 기능(로그인·회원가입·리뷰·주소 검색)은 목(MockDdipApi)으로 대신한다.
-/// 사용자는 JWT(DUDU-32) 전까지 X-Test-User-Id 헤더로 정해진다 (ApiConfig.testUserId).
+/// 서버에 아직 없는 기능(리뷰·주소 검색)은 목(MockDdipApi)으로 대신한다.
+/// 사용자는 로그인 쿠키로 정해진다 (DUDU-13·32, docs/auth.md).
+/// - 웹: 브라우저가 쿠키를 저장·전송 (fetch credentials: include)
+/// - 앱: client_io.dart의 쿠키 보관함이 저장·전송
+/// - 액세스 토큰이 만료되면 /auth/refresh로 한 번 재발급하고 원래 요청을 다시 보냄
 class HttpDdipApi implements DdipApi {
   HttpDdipApi({MockDdipApi? fallback, http.Client? client})
       : _fallback = fallback ?? MockDdipApi(),
@@ -20,6 +23,12 @@ class HttpDdipApi implements DdipApi {
 
   final MockDdipApi _fallback;
   final http.Client _client;
+
+  @override
+  void Function()? onUnauthorized;
+
+  /// 재발급 요청은 동시에 하나만 (리프레시 토큰은 한 번 쓰면 폐기되므로 여러 번 보내면 실패함)
+  Future<bool>? _refreshing;
 
   /// 가게 목록에서 받은 가게 (장바구니·주문 화면에서 아이콘·거리 등을 채울 때 씀)
   final Map<int, Store> _storeCache = {};
@@ -33,7 +42,7 @@ class HttpDdipApi implements DdipApi {
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
-        'X-Test-User-Id': ApiConfig.testUserId,
+        if (ApiConfig.devHeader) 'X-Test-User-Id': ApiConfig.testUserId,
       };
 
   Uri _uri(String path, [Map<String, String>? query]) {
@@ -41,8 +50,43 @@ class HttpDdipApi implements DdipApi {
     return query == null ? uri : uri.replace(queryParameters: query);
   }
 
-  /// 요청을 보내고 ApiResponse의 data를 꺼냄. 실패하면 서버 에러 메시지로 ApiException
+  static const _authPath = '/api/customer/auth/';
+
+  /// 로그인이 필요하다는 응답 (만료·위조·로그인 안 함)
+  static bool _isUnauthorized(String? code) =>
+      code == 'AUTH_TOKEN_EXPIRED' ||
+      code == 'COMMON_UNAUTHORIZED' ||
+      code == 'AUTH_TOKEN_INVALID' ||
+      code == 'AUTH_REFRESH_INVALID';
+
+  /// 요청 + 401이면 재발급 후 한 번 다시 시도. 그래도 안 되면 로그인 화면으로 (onUnauthorized)
   Future<dynamic> _send(String method, String path, {Map<String, String>? query, Object? body}) async {
+    try {
+      return await _sendOnce(method, path, query: query, body: body);
+    } on ApiException catch (e) {
+      final isAuthApi = path.startsWith(_authPath);
+      // 액세스 쿠키가 만료됐거나(AUTH_TOKEN_EXPIRED) 브라우저가 지워 버린 경우(COMMON_UNAUTHORIZED) → 리프레시로 살려 봄
+      if (!isAuthApi && (e.code == 'AUTH_TOKEN_EXPIRED' || e.code == 'COMMON_UNAUTHORIZED') && await _refreshSession()) {
+        return _sendOnce(method, path, query: query, body: body);
+      }
+      if (!isAuthApi && _isUnauthorized(e.code)) onUnauthorized?.call();
+      rethrow;
+    }
+  }
+
+  Future<bool> _refreshSession() => _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+
+  Future<bool> _doRefresh() async {
+    try {
+      await _sendOnce('POST', '${_authPath}refresh');
+      return true;
+    } on ApiException {
+      return false;
+    }
+  }
+
+  /// 요청을 보내고 ApiResponse의 data를 꺼냄. 실패하면 서버 에러 메시지로 ApiException
+  Future<dynamic> _sendOnce(String method, String path, {Map<String, String>? query, Object? body}) async {
     final request = http.Request(method, _uri(path, query))..headers.addAll(_headers);
     if (body != null) request.body = jsonEncode(body);
 
@@ -104,27 +148,84 @@ class HttpDdipApi implements DdipApi {
   }
 
   // ---------------------------------------------------------------------------
-  // 서버에 아직 없는 기능 → 목으로 대신
+  // 인증 (DUDU-13·32)
   // ---------------------------------------------------------------------------
 
+  /// 로그인 → 서버가 access_token(30분)·refresh_token(14일) 쿠키를 줌 → 내 정보 조회
   @override
-  Future<User> login(String email, String password) async {
-    final user = await _fallback.login(email, password);
-    // 서버의 사용자는 X-Test-User-Id로 정해지므로 번호를 맞춰 둠
+  Future<User> login(String loginId, String password) async {
+    await _send('POST', '${_authPath}login', body: {'loginId': loginId.trim(), 'password': password});
+    final user = await me();
+    if (user == null) {
+      throw ApiException('로그인은 됐지만 쿠키가 저장되지 않았어요. 브라우저 쿠키 설정을 확인해주세요.', code: 'COOKIE_NOT_SAVED');
+    }
+    return user;
+  }
+
+  /// 로그인돼 있으면 내 정보, 아니면 null. 액세스가 만료됐으면 리프레시로 한 번 살려 봄
+  @override
+  Future<User?> me() async {
+    try {
+      return _userFrom(await _sendOnce('GET', '${_authPath}me'));
+    } on ApiException catch (e) {
+      if (!_isUnauthorized(e.code)) rethrow;
+      if (!await _refreshSession()) return null;
+      try {
+        return _userFrom(await _sendOnce('GET', '${_authPath}me'));
+      } on ApiException {
+        return null;
+      }
+    }
+  }
+
+  User _userFrom(Object? data) {
+    final json = data as Map<String, dynamic>;
     return User(
-      userId: int.tryParse(ApiConfig.testUserId) ?? user.userId,
-      email: user.email,
-      nickname: user.nickname,
-      phone: user.phone,
+      userId: _int(json['userId']),
+      loginId: _str(json['loginId']),
+      nickname: _str(json['nickname']),
+      name: json['name'] as String?,
     );
   }
 
+  /// 리프레시 폐기 + 쿠키 삭제 (서버는 항상 200)
   @override
-  Future<bool> isEmailTaken(String email) => _fallback.isEmailTaken(email);
+  Future<void> logout() async {
+    try {
+      await _sendOnce('POST', '${_authPath}logout');
+    } on ApiException {
+      // 서버에 못 닿아도 앱은 로그아웃 상태로
+    }
+  }
 
   @override
-  Future<User> signUp({required String email, required String password, required String nickname, required String phone}) =>
-      _fallback.signUp(email: email, password: password, nickname: nickname, phone: phone);
+  Future<User> signUp({
+    required String loginId,
+    required String password,
+    required String name,
+    required String nickname,
+    required String phone,
+  }) async {
+    final data = await _send('POST', '${_authPath}signup', body: {
+      'loginId': loginId.trim(),
+      'password': password,
+      'name': name.trim(),
+      'nickname': nickname.trim(),
+      'phone': phone.trim(),
+    });
+    final json = data is Map<String, dynamic> ? data : const <String, dynamic>{};
+    return User(
+      userId: _int(json['userId']),
+      loginId: loginId.trim(),
+      nickname: nickname.trim(),
+      name: name.trim(),
+      phone: phone.trim(),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 서버에 아직 없는 기능 → 목으로 대신
+  // ---------------------------------------------------------------------------
 
   @override
   Future<List<Review>> getStoreReviews(int storeId) => _fallback.getStoreReviews(storeId);
@@ -500,8 +601,8 @@ class HttpDdipApi implements DdipApi {
         client = sseClient;
         try {
           final request = http.Request('GET', _uri('/api/customer/orders/$orderId/stream'))
-            ..headers['Accept'] = 'text/event-stream'
-            ..headers['X-Test-User-Id'] = ApiConfig.testUserId;
+            ..headers['Accept'] = 'text/event-stream';
+          if (ApiConfig.devHeader) request.headers['X-Test-User-Id'] = ApiConfig.testUserId;
           final response = await sseClient.send(request).timeout(_timeout);
           if (response.statusCode != 200) {
             final body = await response.stream.bytesToString();
@@ -509,6 +610,12 @@ class HttpDdipApi implements DdipApi {
               _unwrap(response.statusCode, body);
               fail('실시간 연결을 열 수 없어요. (${response.statusCode})');
             } on ApiException catch (e) {
+              // 액세스 만료면 재발급만 해 두고 끊음 → AppState가 3초 뒤 다시 구독할 때 새 쿠키로 붙음
+              if (e.code == 'AUTH_TOKEN_EXPIRED' || e.code == 'COMMON_UNAUTHORIZED') {
+                if (!await _refreshSession()) onUnauthorized?.call();
+                fail('로그인을 다시 확인하고 있어요.');
+                return;
+              }
               if (!controller.isClosed) {
                 controller.addError(e);
                 await controller.close();

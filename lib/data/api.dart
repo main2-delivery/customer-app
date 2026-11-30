@@ -8,10 +8,22 @@ import 'models.dart';
 /// - HttpDdipApi: 실제 백엔드 (http_api.dart)
 /// - MockDdipApi: 서버 없이 화면만 볼 때 (flutter run --dart-define=USE_MOCK=true)
 abstract class DdipApi {
-  // 인증
-  Future<User> login(String email, String password);
-  Future<bool> isEmailTaken(String email);
-  Future<User> signUp({required String email, required String password, required String nickname, required String phone});
+  // 인증 (DUDU-13·32: 로그인하면 서버가 HttpOnly 쿠키를 줌. 앱은 토큰을 직접 다루지 않음)
+  Future<User> login(String loginId, String password);
+
+  /// 지금 로그인돼 있으면 내 정보, 아니면 null (앱 시작 시 로그인 유지 확인)
+  Future<User?> me();
+  Future<void> logout();
+  Future<User> signUp({
+    required String loginId,
+    required String password,
+    required String name,
+    required String nickname,
+    required String phone,
+  });
+
+  /// 로그인이 풀렸을 때(재발급까지 실패) 불림 → 로그인 화면으로 보냄 (main.dart에서 연결)
+  void Function()? onUnauthorized;
 
   // 가게·메뉴
   Future<List<StoreCategory>> getCategories();
@@ -67,36 +79,48 @@ class MockDdipApi implements DdipApi {
   final _addresses = List<Address>.of(MockData.addresses);
   final _orders = List<Order>.of(MockData.orders);
   final _myReviews = List<Review>.of(MockData.myReviews);
-  final _takenEmails = {'hello@ddip.kr'};
+  final _takenLoginIds = {'hello'};
+  User? _currentUser;
+
+  @override
+  void Function()? onUnauthorized;
   final _random = Random();
 
   Future<void> _delay([int ms = 300]) => Future.delayed(Duration(milliseconds: ms));
 
   @override
-  Future<User> login(String email, String password) async {
+  Future<User> login(String loginId, String password) async {
     await _delay(500);
-    if (email.trim().isEmpty || password.isEmpty) {
-      throw ApiException('이메일과 비밀번호를 입력해주세요.');
+    if (loginId.trim().isEmpty || password.isEmpty) {
+      throw ApiException('아이디와 비밀번호를 입력해주세요.', code: 'COMMON_INVALID_INPUT');
     }
-    return User(userId: 1, email: email.trim(), nickname: '띱러버', phone: '010-1234-5678');
+    return _currentUser = User(userId: 1, loginId: loginId.trim(), nickname: '띱러버', phone: '010-1234-5678');
   }
 
   @override
-  Future<bool> isEmailTaken(String email) async {
-    await _delay();
-    return _takenEmails.contains(email.trim().toLowerCase());
+  Future<User?> me() async {
+    await _delay(150);
+    return _currentUser;
+  }
+
+  @override
+  Future<void> logout() async {
+    _currentUser = null;
   }
 
   @override
   Future<User> signUp({
-    required String email,
+    required String loginId,
     required String password,
+    required String name,
     required String nickname,
     required String phone,
   }) async {
     await _delay(500);
-    _takenEmails.add(email.trim().toLowerCase());
-    return User(userId: 2, email: email.trim(), nickname: nickname, phone: phone);
+    if (!_takenLoginIds.add(loginId.trim())) {
+      throw ApiException('이미 사용 중인 아이디예요.', code: 'AUTH_LOGIN_ID_DUPLICATED');
+    }
+    return User(userId: 2, loginId: loginId.trim(), nickname: nickname, name: name, phone: phone);
   }
 
   @override

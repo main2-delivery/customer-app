@@ -3,11 +3,12 @@
 library;
 
 class User {
-  const User({required this.userId, required this.email, required this.nickname, this.phone});
+  const User({required this.userId, required this.loginId, required this.nickname, this.name, this.phone});
 
   final int userId;
-  final String email;
+  final String loginId; // 로그인 아이디 (영문 소문자·숫자 4~20자)
   final String nickname;
+  final String? name;
   final String? phone;
 }
 
