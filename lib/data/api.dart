@@ -46,6 +46,15 @@ abstract class DdipApi {
     double? lat,
     double? lng,
   });
+  /// 저장된 주소 수정 (내 주소만). 기본 주소 여부는 바뀌지 않음
+  Future<Address> updateAddress(
+    int addressId, {
+    required String label,
+    required String address,
+    required String detail,
+    double? lat,
+    double? lng,
+  });
   Future<void> deleteAddress(int addressId);
   Future<void> setDefaultAddress(int addressId);
 
@@ -205,6 +214,8 @@ class MockDdipApi implements DdipApi {
       address: address,
       addressDetail: detail,
       jibun: jibun,
+      lat: lat,
+      lng: lng,
       isDefault: isFirst,
     );
     _addresses.add(created);
@@ -212,8 +223,36 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
+  Future<Address> updateAddress(
+    int addressId, {
+    required String label,
+    required String address,
+    required String detail,
+    double? lat,
+    double? lng,
+  }) async {
+    await _delay();
+    final index = _addresses.indexWhere((a) => a.addressId == addressId);
+    if (index < 0) throw ApiException('주소를 찾을 수 없어요');
+    final old = _addresses[index];
+    final updated = Address(
+      addressId: addressId,
+      label: label,
+      address: address,
+      addressDetail: detail,
+      lat: lat ?? old.lat,
+      lng: lng ?? old.lng,
+      isDefault: old.isDefault,
+    );
+    _addresses[index] = updated;
+    return updated;
+  }
+
+  @override
   Future<void> deleteAddress(int addressId) async {
     await _delay(150);
+    // 서버와 같은 규칙: 마지막 1개는 삭제할 수 없음
+    if (_addresses.length <= 1) throw ApiException('배달 주소는 최소 1개 있어야 해요');
     final wasDefault = _addresses.any((a) => a.addressId == addressId && a.isDefault);
     _addresses.removeWhere((a) => a.addressId == addressId);
     if (wasDefault && _addresses.isNotEmpty) {
