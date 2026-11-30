@@ -346,6 +346,49 @@ class HttpDdipApi implements DdipApi {
   }
 
   // ---------------------------------------------------------------------------
+  // 찜 (DUDU-76)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<Store>> getFavorites() async {
+    final data = await _send('GET', '/api/customer/favorites') as List<dynamic>;
+    return [
+      for (final json in data.cast<Map<String, dynamic>>()) _storeFromFavorite(json),
+    ];
+  }
+
+  Store _storeFromFavorite(Map<String, dynamic> json) {
+    final storeId = _int(json['storeId']);
+    final categoryName = _str(json['categoryName']);
+    final cached = _storeCache[storeId];
+    final store = Store(
+      storeId: storeId,
+      categoryId: 0,
+      categoryName: categoryName,
+      storeName: _str(json['storeName']),
+      storePhone: cached?.storePhone ?? '',
+      address: cached?.address ?? '',
+      rating: _double(json['ratingAvg']),
+      reviewCount: _int(json['reviewCount']),
+      distanceM: cached?.distanceM ?? 0, // 찜 목록은 거리 계산을 안 함 (주소가 바뀔 수 있어서)
+      minOrderAmount: _int(json['minOrderAmount']),
+      deliveryFee: _int(json['deliveryFee']),
+      openTime: cached?.openTime ?? '',
+      closeTime: cached?.closeTime ?? '',
+      status: json['status'] as String? ?? 'CLOSED',
+      emoji: categoryEmoji(categoryName),
+    );
+    _storeCache.putIfAbsent(storeId, () => store);
+    return store;
+  }
+
+  @override
+  Future<void> addFavorite(int storeId) => _send('PUT', '/api/customer/favorites/$storeId');
+
+  @override
+  Future<void> removeFavorite(int storeId) => _send('DELETE', '/api/customer/favorites/$storeId');
+
+  // ---------------------------------------------------------------------------
   // 주소 (DUDU-19)
   // ---------------------------------------------------------------------------
 

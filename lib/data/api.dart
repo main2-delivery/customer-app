@@ -70,6 +70,11 @@ abstract class DdipApi {
   /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
   Stream<OrderStatusEvent> watchOrder(int orderId);
 
+  // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
+  Future<List<Store>> getFavorites();
+  Future<void> addFavorite(int storeId);
+  Future<void> removeFavorite(int storeId);
+
   // 리뷰
   Future<List<Review>> getMyReviews();
   Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname});
@@ -464,6 +469,30 @@ class MockDdipApi implements DdipApi {
     final updated = order.copyWith(status: next, remainingMeters: remaining);
     _orders[index] = updated;
     return updated;
+  }
+
+  // ---------- 찜 (목) ----------
+  final List<int> _favoriteIds = []; // 최신이 앞
+
+  @override
+  Future<List<Store>> getFavorites() async {
+    await _delay(150);
+    return [for (final id in _favoriteIds) MockData.stores.firstWhere((s) => s.storeId == id)];
+  }
+
+  @override
+  Future<void> addFavorite(int storeId) async {
+    await _delay(100);
+    if (!MockData.stores.any((s) => s.storeId == storeId)) {
+      throw ApiException('가게를 찾을 수 없습니다.', code: 'FAVORITE_STORE_NOT_FOUND');
+    }
+    if (!_favoriteIds.contains(storeId)) _favoriteIds.insert(0, storeId);
+  }
+
+  @override
+  Future<void> removeFavorite(int storeId) async {
+    await _delay(100);
+    _favoriteIds.remove(storeId);
   }
 
   @override

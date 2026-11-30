@@ -60,7 +60,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       appBar: SubAppBar(
         title: store.storeName,
         actions: [
-          // 찜 하트 (DUDU-76: 지금은 앱 메모리, 찜 API 연결 후 서버 저장)
+          // 찜 하트 (DUDU-76, 서버 저장)
           ListenableBuilder(
             listenable: AppScope.of(context).app,
             builder: (context, _) {
