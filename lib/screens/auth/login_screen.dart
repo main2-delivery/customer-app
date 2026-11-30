@@ -8,21 +8,24 @@ import 'signup_screen.dart';
 
 /// USR-01_로그인
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.notice});
+
+  /// 로그인 화면에 띄울 안내 (예: 로그인 만료)
+  final String? notice;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _email = TextEditingController(text: 'hello@ddip.kr');
-  final _password = TextEditingController(text: 'ddip1234');
+  final _loginId = TextEditingController();
+  final _password = TextEditingController();
   bool _loading = false;
   String? _error;
 
   @override
   void dispose() {
-    _email.dispose();
+    _loginId.dispose();
     _password.dispose();
     super.dispose();
   }
@@ -33,7 +36,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await AppScope.of(context).app.login(_email.text, _password.text);
+      await AppScope.of(context).app.login(_loginId.text, _password.text);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const MainShell()));
     } catch (e) {
@@ -51,8 +54,12 @@ class _LoginScreenState extends State<LoginScreen> {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           const _Hero(),
+          if (widget.notice != null) ...[
+            const SizedBox(height: 16),
+            Text(widget.notice!, style: AppText.caption.copyWith(color: AppColors.primary)),
+          ],
           const SizedBox(height: 32),
-          AppInput(label: '이메일', hint: 'hello@ddip.kr', controller: _email, keyboardType: TextInputType.emailAddress),
+          AppInput(label: '아이디', hint: '아이디를 입력해주세요', controller: _loginId),
           const SizedBox(height: 20),
           AppInput(label: '비밀번호', hint: '비밀번호', controller: _password, obscure: true, errorText: _error,
               onSubmitted: (_) => _login()),

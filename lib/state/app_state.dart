@@ -38,36 +38,76 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  // ---------- 인증 ----------
-  Future<void> login(String email, String password) async {
-    user = await api.login(email, password);
+  // ---------- 인증 (쿠키 로그인, DUDU-13·32) ----------
+  Future<void> login(String loginId, String password) async {
+    user = await api.login(loginId, password);
     await refreshAll();
   }
 
+  /// 앱 시작 시: 쿠키가 남아 있으면 그대로 로그인 상태로 (새로고침해도 로그인 유지)
+  Future<bool> restoreSession() async {
+    try {
+      final me = await api.me();
+      if (me == null) return false;
+      user = me;
+      await refreshAll();
+      return true;
+    } on ApiException {
+      return false; // 서버에 못 닿으면 로그인 화면으로
+    }
+  }
+
+  /// 가입 후 바로 로그인 (서버 가입 API는 쿠키를 주지 않음)
   Future<void> signUp({
-    required String email,
+    required String loginId,
     required String password,
+    required String name,
     required String nickname,
     required String phone,
   }) async {
-    user = await api.signUp(email: email, password: password, nickname: nickname, phone: phone);
-    await refreshAll();
+    await api.signUp(loginId: loginId, password: password, name: name, nickname: nickname, phone: phone);
+    await login(loginId, password);
   }
 
+  /// 사용자가 누른 로그아웃: 서버 쿠키·리프레시 폐기 + 화면 상태 비움
   void logout() {
+    api.logout();
+    clearSession();
+  }
+
+  /// 화면 상태만 비움 (로그인이 만료됐을 때 등)
+  void clearSession() {
     user = null;
+    addresses = [];
+    orders = [];
+    myReviews = [];
     _stopAllTracking();
     cart?.reset();
     notifyListeners();
   }
 
+  /// 로그인 직후·앱 시작 시 한 번에 불러오기
+  /// 하나가 실패해도(예: 아직 쿠키 로그인을 지원하지 않는 API) 로그인은 유지하고 나머지는 계속 불러옴
   Future<void> refreshAll() async {
-    categories = await api.getCategories();
-    addresses = await api.getAddresses();
-    orders = await api.getOrders();
-    myReviews = await api.getMyReviews();
+    categories = await _tryLoad(api.getCategories, categories);
+    addresses = await _tryLoad(api.getAddresses, addresses);
+    orders = await _tryLoad(api.getOrders, orders);
+    myReviews = await _tryLoad(api.getMyReviews, myReviews);
     notifyListeners();
     await cart?.refresh();
+  }
+
+  /// 마지막으로 실패한 불러오기 이유 (디버깅·안내용)
+  String? lastLoadError;
+
+  Future<T> _tryLoad<T>(Future<T> Function() load, T fallback) async {
+    try {
+      return await load();
+    } on ApiException catch (e) {
+      lastLoadError = e.message;
+      debugPrint('불러오기 실패: ${e.code} ${e.message}');
+      return fallback;
+    }
   }
 
   // ---------- 주소 ----------
