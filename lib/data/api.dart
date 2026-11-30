@@ -35,6 +35,9 @@ abstract class DdipApi {
   // 주소
   Future<List<Address>> getAddresses();
   Future<List<AddressSearchResult>> searchAddress(String keyword);
+
+  /// 현재 위치(위도·경도)로 주소 한 건 찾기 (못 찾으면 ApiException)
+  Future<AddressSearchResult> reverseGeocode(double lat, double lng);
   Future<Address> addAddress({
     required String label,
     required String address,
@@ -177,6 +180,12 @@ class MockDdipApi implements DdipApi {
     final k = keyword.trim();
     if (k.isEmpty) return [];
     return MockData.searchResults.where((r) => r.roadAddress.contains(k) || r.buildingName.contains(k)).toList();
+  }
+
+  @override
+  Future<AddressSearchResult> reverseGeocode(double lat, double lng) async {
+    await _delay();
+    return MockData.searchResults.first;
   }
 
   @override

@@ -230,8 +230,45 @@ class HttpDdipApi implements DdipApi {
   @override
   Future<List<Review>> getStoreReviews(int storeId) => _fallback.getStoreReviews(storeId);
 
+  // 주소 검색: 서버가 카카오 주소 검색으로 후보 목록을 돌려줌 (DUDU-77)
+  // 후보에 좌표(lat, lng)가 들어 있어서, 선택한 주소를 저장할 때 같이 보냄
   @override
-  Future<List<AddressSearchResult>> searchAddress(String keyword) => _fallback.searchAddress(keyword);
+  Future<List<AddressSearchResult>> searchAddress(String keyword) async {
+    final text = keyword.trim();
+    if (text.isEmpty) {
+      return [];
+    }
+    final data = await _send('GET', '/api/customer/addresses/search', query: {'keyword': text}) as List<dynamic>;
+    return [
+      for (final json in data.cast<Map<String, dynamic>>())
+        AddressSearchResult(
+          roadAddress: _str(json['roadAddress']),
+          buildingName: _str(json['buildingName']),
+          zipCode: _str(json['zipCode']),
+          jibun: _str(json['jibun']),
+          lat: (json['lat'] as num?)?.toDouble(),
+          lng: (json['lng'] as num?)?.toDouble(),
+        ),
+    ];
+  }
+
+  // 현재 위치로 주소 찾기: 서버가 좌표를 주소로 바꿔서 한 건 돌려줌
+  @override
+  Future<AddressSearchResult> reverseGeocode(double lat, double lng) async {
+    final json = await _send(
+      'GET',
+      '/api/customer/addresses/reverse',
+      query: {'lat': '$lat', 'lng': '$lng'},
+    ) as Map<String, dynamic>;
+    return AddressSearchResult(
+      roadAddress: _str(json['roadAddress']),
+      buildingName: _str(json['buildingName']),
+      zipCode: _str(json['zipCode']),
+      jibun: _str(json['jibun']),
+      lat: (json['lat'] as num?)?.toDouble(),
+      lng: (json['lng'] as num?)?.toDouble(),
+    );
+  }
 
   @override
   Future<List<Review>> getMyReviews() => _fallback.getMyReviews();
