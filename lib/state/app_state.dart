@@ -20,7 +20,7 @@ class AppState extends ChangeNotifier {
   List<Address> addresses = [];
   List<Order> orders = [];
   List<Review> myReviews = [];
-  /// 찜한 가게 (찜 서버 API가 아직 없어 앱 메모리에만 보관. 새로고침하면 사라짐)
+  /// 찜한 가게 (서버 저장, DUDU-76). 최신 찜이 앞
   final Map<int, Store> favoriteStores = {};
 
   bool get isLoggedIn => user != null;
@@ -81,6 +81,7 @@ class AppState extends ChangeNotifier {
     addresses = [];
     orders = [];
     myReviews = [];
+    favoriteStores.clear();
     _stopAllTracking();
     cart?.reset();
     notifyListeners();
@@ -93,6 +94,10 @@ class AppState extends ChangeNotifier {
     addresses = await _tryLoad(api.getAddresses, addresses);
     orders = await _tryLoad(api.getOrders, orders);
     myReviews = await _tryLoad(api.getMyReviews, myReviews);
+    final favorites = await _tryLoad(api.getFavorites, favoriteStores.values.toList());
+    favoriteStores
+      ..clear()
+      ..addEntries(favorites.map((s) => MapEntry(s.storeId, s)));
     notifyListeners();
     await cart?.refresh();
   }
@@ -140,9 +145,42 @@ class AppState extends ChangeNotifier {
   // ---------- 찜 ----------
   bool isFavorite(int storeId) => favoriteStores.containsKey(storeId);
 
-  void toggleFavorite(Store store) {
-    if (favoriteStores.remove(store.storeId) == null) favoriteStores[store.storeId] = store;
+  /// 요청 중인 가게 (연타하면 PUT·DELETE 순서가 뒤바뀔 수 있어서, 끝날 때까지 다음 탭은 무시)
+  final Set<int> _favoritePending = {};
+
+  /// 하트: 화면을 먼저 바꾸고(낙관적 업데이트) 서버에 보냄. 실패하면 되돌림
+  Future<void> toggleFavorite(Store store) async {
+    final id = store.storeId;
+    if (!_favoritePending.add(id)) return;
+    final wasLiked = favoriteStores.containsKey(id);
+    if (wasLiked) {
+      favoriteStores.remove(id);
+    } else {
+      // 최신 찜을 맨 앞으로
+      final rest = Map.of(favoriteStores);
+      favoriteStores
+        ..clear()
+        ..[id] = store
+        ..addAll(rest);
+    }
     notifyListeners();
+    try {
+      if (wasLiked) {
+        await api.removeFavorite(id);
+      } else {
+        await api.addFavorite(id);
+      }
+    } on ApiException catch (e) {
+      lastLoadError = e.message;
+      if (wasLiked) {
+        favoriteStores[id] = store;
+      } else {
+        favoriteStores.remove(id);
+      }
+      notifyListeners();
+    } finally {
+      _favoritePending.remove(id);
+    }
   }
 
   // ---------- 주문 ----------

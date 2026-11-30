@@ -57,7 +57,25 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     final store = _store;
     final cart = AppScope.of(context).cart;
     return Scaffold(
-      appBar: SubAppBar(title: store.storeName),
+      appBar: SubAppBar(
+        title: store.storeName,
+        actions: [
+          // 찜 하트 (DUDU-76, 서버 저장)
+          ListenableBuilder(
+            listenable: AppScope.of(context).app,
+            builder: (context, _) {
+              final app = AppScope.of(context).app;
+              final liked = app.isFavorite(store.storeId);
+              return IconButton(
+                tooltip: liked ? '찜 해제' : '찜하기',
+                icon: Icon(liked ? Icons.favorite : Icons.favorite_border,
+                    color: liked ? AppColors.primary : AppColors.textSecondary),
+                onPressed: () => app.toggleFavorite(store),
+              );
+            },
+          ),
+        ],
+      ),
       body: CustomScrollView(
         slivers: [
           if (_tab == 0) ...[
