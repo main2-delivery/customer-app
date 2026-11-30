@@ -46,3 +46,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# 카카오 지도 키 (실행할 때 --dart-define-from-file 로 넘김, 깃에 올리지 않음)
+dart_defines.json
