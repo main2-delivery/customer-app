@@ -67,14 +67,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       await cart.refresh();
       if (!mounted) return;
       setState(() => _paying = false);
+      // 그사이 가게가 없어졌으면 서버가 장바구니를 비움 (장바구니 조회 시) → 맞는 안내로 바꿈
+      final message = e.code == 'ORDER_STORE_NOT_FOUND'
+          ? '가게 정보가 바뀌어서 장바구니를 비웠어요.\n다시 담아 주세요.'
+          : e.message;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('주문하지 못했어요', style: AppText.subtitle),
-          content: Text(e.message, style: AppText.caption),
+          content: Text(message, style: AppText.caption),
           actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
         ),
       );
+      // 장바구니가 비었으면 주문서에 남을 이유가 없음 → 홈으로
+      if (mounted && cart.isEmpty) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     }
   }
 
