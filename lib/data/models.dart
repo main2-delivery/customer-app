@@ -100,6 +100,8 @@ class Address {
     required this.address,
     required this.addressDetail,
     this.jibun,
+    this.lat,
+    this.lng,
     this.isDefault = false,
   });
 
@@ -108,6 +110,8 @@ class Address {
   final String address;
   final String addressDetail;
   final String? jibun;
+  final double? lat; // 저장된 위치: 수정 화면에서 지도를 이 위치로 열 때 씀
+  final double? lng;
   final bool isDefault;
 
   String get oneLine => '$address · $addressDetail';
@@ -118,6 +122,8 @@ class Address {
         address: address,
         addressDetail: addressDetail ?? this.addressDetail,
         jibun: jibun,
+        lat: lat,
+        lng: lng,
         isDefault: isDefault ?? this.isDefault,
       );
 }

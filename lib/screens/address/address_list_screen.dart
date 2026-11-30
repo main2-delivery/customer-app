@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
+import 'address_confirm_screen.dart';
 import 'address_search_screen.dart';
 
 /// USR-02_저장된주소_목록 (내 배달 주소)
@@ -79,17 +81,42 @@ class _AddressCard extends StatelessWidget {
           Row(
             children: [
               InkWell(
-                onTap: () => showToast(context, '주소 수정은 백엔드 연동 후 지원돼요'),
+                // 저장된 주소·상세주소·이름·위치를 채운 채로 위치 확인 화면을 엶
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AddressConfirmScreen(
+                      result: AddressSearchResult(
+                        roadAddress: address.address,
+                        buildingName: '',
+                        zipCode: '',
+                        jibun: address.jibun ?? '',
+                        lat: address.lat,
+                        lng: address.lng,
+                      ),
+                      editing: address,
+                    ),
+                  ),
+                ),
                 child: Text('수정', style: AppText.small),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text('|', style: AppText.small.copyWith(color: AppColors.border)),
-              ),
-              InkWell(
-                onTap: () => app.deleteAddress(address.addressId),
-                child: Text('삭제', style: AppText.small),
-              ),
+              // 주소가 1개뿐이면 삭제를 보여주지 않음 (배달 주소는 항상 1개 이상)
+              if (app.addresses.length > 1) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text('|', style: AppText.small.copyWith(color: AppColors.border)),
+                ),
+                InkWell(
+                  onTap: () async {
+                    try {
+                      await app.deleteAddress(address.addressId);
+                    } on ApiException catch (e) {
+                      // 서버가 막은 경우(마지막 1개 등) 안내 문구를 보여줌
+                      if (context.mounted) showToast(context, e.message);
+                    }
+                  },
+                  child: Text('삭제', style: AppText.small),
+                ),
+              ],
             ],
           ),
         ],

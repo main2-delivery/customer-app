@@ -439,6 +439,8 @@ class HttpDdipApi implements DdipApi {
           label: _str(json['label']),
           address: _str(json['address']),
           addressDetail: _str(json['addressDetail']),
+          lat: json['lat'] == null ? null : _double(json['lat']),
+          lng: json['lng'] == null ? null : _double(json['lng']),
           isDefault: json['defaultAddress'] == true,
         ),
     ];
@@ -466,6 +468,35 @@ class HttpDdipApi implements DdipApi {
       label: _str(json['label']),
       address: _str(json['address']),
       addressDetail: _str(json['addressDetail']),
+      lat: json['lat'] == null ? null : _double(json['lat']),
+      lng: json['lng'] == null ? null : _double(json['lng']),
+      isDefault: json['defaultAddress'] == true,
+    );
+  }
+
+  @override
+  Future<Address> updateAddress(
+    int addressId, {
+    required String label,
+    required String address,
+    required String detail,
+    double? lat,
+    double? lng,
+  }) async {
+    final json = await _send('PUT', '/api/customer/addresses/$addressId', body: {
+      'label': label,
+      'address': address,
+      'addressDetail': detail,
+      'lat': lat,
+      'lng': lng,
+    }) as Map<String, dynamic>;
+    return Address(
+      addressId: _int(json['addressId']),
+      label: _str(json['label']),
+      address: _str(json['address']),
+      addressDetail: _str(json['addressDetail']),
+      lat: json['lat'] == null ? null : _double(json['lat']),
+      lng: json['lng'] == null ? null : _double(json['lng']),
       isDefault: json['defaultAddress'] == true,
     );
   }

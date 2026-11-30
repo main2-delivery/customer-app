@@ -14,10 +14,12 @@ import 'pin_map.dart';
 /// USR-02_핀확인_상세주소
 /// - 지도(핀은 가운데 고정)를 손으로 움직이면 멈춘 위치의 주소로 바뀜 (DUDU-78)
 /// - 지도 키가 없는 실행에서는 기존 가짜 지도가 나옴
+/// - editing 이 있으면 수정 화면: 저장된 이름·상세주소·위치로 열리고, 저장하면 새로 만들지 않고 그 주소를 고침 (DUDU-79)
 class AddressConfirmScreen extends StatefulWidget {
-  const AddressConfirmScreen({super.key, required this.result});
+  const AddressConfirmScreen({super.key, required this.result, this.editing});
 
   final AddressSearchResult result;
+  final Address? editing;
 
   @override
   State<AddressConfirmScreen> createState() => _AddressConfirmScreenState();
@@ -46,6 +48,17 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
 
   // 주소 조회 요청 번호: 빠르게 여러 번 움직였을 때 늦게 온 예전 응답이 최신 주소를 덮지 않게 함
   int _requestNo = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // 수정이면 저장해 둔 이름과 상세주소를 그대로 채움
+    final editing = widget.editing;
+    if (editing != null) {
+      _label = editing.label;
+      _detail.text = editing.addressDetail;
+    }
+  }
 
   @override
   void dispose() {
@@ -135,16 +148,30 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
+    final app = AppScope.of(context).app;
+    final editing = widget.editing;
     try {
       // 핀이 가리키는 위치의 주소와 좌표를 그대로 보냄 (좌표가 있으면 서버가 카카오를 다시 부르지 않음)
-      await AppScope.of(context).app.addAddress(
-            label: _label,
-            address: _roadAddress,
-            detail: _detail.text.trim(),
-            jibun: _jibun,
-            lat: _lat,
-            lng: _lng,
-          );
+      if (editing == null) {
+        await app.addAddress(
+          label: _label,
+          address: _roadAddress,
+          detail: _detail.text.trim(),
+          jibun: _jibun,
+          lat: _lat,
+          lng: _lng,
+        );
+      } else {
+        // 수정: 새 주소를 만들지 않고 기존 주소를 고침 (기본 주소 여부는 그대로)
+        await app.updateAddress(
+          editing.addressId,
+          label: _label,
+          address: _roadAddress,
+          detail: _detail.text.trim(),
+          lat: _lat,
+          lng: _lng,
+        );
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -152,7 +179,7 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
       return;
     }
     if (!mounted) return;
-    showToast(context, '주소를 저장했어요');
+    showToast(context, editing == null ? '주소를 저장했어요' : '주소를 수정했어요');
     Navigator.of(context).pop();
   }
 
@@ -236,8 +263,11 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(_roadAddress, style: AppText.title),
-        const SizedBox(height: 6),
-        Text(_jibun, style: AppText.caption),
+        // 수정 화면은 지번을 서버가 저장하지 않아 처음에는 비어 있음 (지도를 움직이면 채워짐)
+        if (_jibun.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(_jibun, style: AppText.caption),
+        ],
       ],
     );
   }
@@ -248,7 +278,7 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
     final mapHeight = (MediaQuery.sizeOf(context).height * 0.35).clamp(220.0, 340.0);
 
     return Scaffold(
-      appBar: const SubAppBar(title: '주소 위치 확인'),
+      appBar: SubAppBar(title: widget.editing == null ? '주소 위치 확인' : '주소 수정'),
       // 지도는 스크롤 영역 밖에 둠: 지도를 손으로 끌 때 화면이 같이 스크롤되지 않게
       body: Column(
         children: [
@@ -305,7 +335,7 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
       ),
       bottomNavigationBar: BottomCta(
         child: PrimaryButton(
-          label: '이 위치로 주소 저장',
+          label: widget.editing == null ? '이 위치로 주소 저장' : '수정 내용 저장',
           loading: _saving,
           onPressed: _canSave ? _save : null,
         ),

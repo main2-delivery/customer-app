@@ -142,6 +142,19 @@ class AppState extends ChangeNotifier {
     return created;
   }
 
+  Future<void> updateAddress(
+    int addressId, {
+    required String label,
+    required String address,
+    required String detail,
+    double? lat,
+    double? lng,
+  }) async {
+    await api.updateAddress(addressId, label: label, address: address, detail: detail, lat: lat, lng: lng);
+    addresses = await api.getAddresses();
+    notifyListeners();
+  }
+
   // ---------- 찜 ----------
   bool isFavorite(int storeId) => favoriteStores.containsKey(storeId);
 
