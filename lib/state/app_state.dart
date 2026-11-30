@@ -20,7 +20,8 @@ class AppState extends ChangeNotifier {
   List<Address> addresses = [];
   List<Order> orders = [];
   List<Review> myReviews = [];
-  final Set<int> favoriteStoreIds = {1};
+  /// 찜한 가게 (찜 서버 API가 아직 없어 앱 메모리에만 보관. 새로고침하면 사라짐)
+  final Map<int, Store> favoriteStores = {};
 
   bool get isLoggedIn => user != null;
 
@@ -57,7 +58,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 가입 후 바로 로그인 (서버 가입 API는 쿠키를 주지 않음)
+  /// 가입만 함. 로그인은 로그인 화면에서 직접 (가입 API는 쿠키를 주지 않음)
   Future<void> signUp({
     required String loginId,
     required String password,
@@ -66,7 +67,6 @@ class AppState extends ChangeNotifier {
     required String phone,
   }) async {
     await api.signUp(loginId: loginId, password: password, name: name, nickname: nickname, phone: phone);
-    await login(loginId, password);
   }
 
   /// 사용자가 누른 로그아웃: 서버 쿠키·리프레시 폐기 + 화면 상태 비움
@@ -138,10 +138,10 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------- 찜 ----------
-  bool isFavorite(int storeId) => favoriteStoreIds.contains(storeId);
+  bool isFavorite(int storeId) => favoriteStores.containsKey(storeId);
 
-  void toggleFavorite(int storeId) {
-    if (!favoriteStoreIds.remove(storeId)) favoriteStoreIds.add(storeId);
+  void toggleFavorite(Store store) {
+    if (favoriteStores.remove(store.storeId) == null) favoriteStores[store.storeId] = store;
     notifyListeners();
   }
 

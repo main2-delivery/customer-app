@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import '../../data/mock_data.dart';
 import '../../state/app_scope.dart';
 import '../store/store_card.dart';
 
@@ -18,7 +17,7 @@ class FavoriteScreen extends StatelessWidget {
         child: ListenableBuilder(
           listenable: app,
           builder: (context, _) {
-            final stores = MockData.stores.where((s) => app.isFavorite(s.storeId)).toList();
+            final stores = app.favoriteStores.values.toList(); // 홈·검색에서 하트를 누른 실제 가게
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               children: [

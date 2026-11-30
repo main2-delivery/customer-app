@@ -49,7 +49,7 @@ class StoreCard extends StatelessWidget {
                       app.isFavorite(store.storeId) ? Icons.favorite : Icons.favorite_border,
                       color: app.isFavorite(store.storeId) ? AppColors.primary : AppColors.textTertiary,
                     ),
-                    onPressed: () => app.toggleFavorite(store.storeId),
+                    onPressed: () => app.toggleFavorite(store),
                   ),
                 ),
             ],

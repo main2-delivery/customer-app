@@ -373,9 +373,7 @@ class HttpDdipApi implements DdipApi {
     double? lat,
     double? lng,
   }) async {
-    if (lat == null || lng == null) {
-      throw ApiException('이 주소는 좌표를 몰라서 저장할 수 없어요. (주소 검색 API 연동 후 가능)', code: 'NO_COORDINATES');
-    }
+    // 좌표를 모르면 비워서 보냄 → 서버가 주소로 좌표를 찾음 (카카오 지오코딩)
     final json = await _send('POST', '/api/customer/addresses', body: {
       'label': label,
       'address': address,
