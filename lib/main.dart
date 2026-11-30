@@ -1,16 +1,34 @@
+import 'package:kakao_maps_flutter/kakao_maps_flutter.dart' show KakaoMapsFlutter;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/theme.dart';
 import 'data/api.dart';
 import 'data/api_config.dart';
 import 'data/http_api.dart';
+import 'data/map_config.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/start_screen.dart';
 import 'state/app_scope.dart';
 import 'state/app_state.dart';
 import 'state/cart_controller.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // 지도 키가 있을 때만 카카오맵을 준비함. 실패하거나 8초 안에 안 끝나도 앱은 시작되고,
+  // 원인은 실행 창(콘솔)에 찍힘. 이때는 지도 대신 가짜 지도가 나옴
+  if (MapConfig.hasKey) {
+    try {
+      await KakaoMapsFlutter.init(
+        MapConfig.nativeKey.isEmpty ? null : MapConfig.nativeKey,
+        webAPIKey: MapConfig.javaScriptKey.isEmpty ? null : MapConfig.javaScriptKey,
+      ).timeout(const Duration(seconds: 8));
+      MapConfig.ready = true;
+    } catch (e) {
+      debugPrint('카카오맵 준비 실패: $e');
+    }
+  }
+
   // 기본은 실제 서버. 서버 없이 화면만 볼 때: flutter run -d chrome --dart-define=USE_MOCK=true
   final DdipApi api = ApiConfig.useMock ? MockDdipApi() : HttpDdipApi();
   final cart = CartController(api);
