@@ -177,11 +177,12 @@ class CardBox extends StatelessWidget {
   }
 }
 
-/// 음식 사진 자리 (실제 이미지가 생기면 Image.network로 교체)
+/// 음식 사진. [imageUrl]이 있으면 실제 사진, 없거나 못 불러오면 이모지 자리 표시
 class FoodImage extends StatelessWidget {
   const FoodImage({
     super.key,
     required this.emoji,
+    this.imageUrl,
     this.width,
     this.height,
     this.radius = 12,
@@ -189,6 +190,7 @@ class FoodImage extends StatelessWidget {
   });
 
   final String emoji;
+  final String? imageUrl;
   final double? width;
   final double? height;
   final double radius;
@@ -196,6 +198,34 @@ class FoodImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final url = imageUrl?.trim() ?? '';
+    if (url.isEmpty) return _placeholder();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.network(
+              url,
+              fit: BoxFit.cover,
+              // 가게 사진은 다른 사이트(네이버) 주소라 웹에서 CORS로 막힐 수 있음
+              // → 막히면 <img> 태그로 대신 띄움
+              webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+              loadingBuilder: (context, child, progress) => progress == null ? child : _placeholder(),
+              errorBuilder: (context, error, stack) => _placeholder(),
+            ),
+            // 영업 종료 가게는 흐리게
+            if (grayscale) const ColoredBox(color: Color(0x99FFFFFF)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _placeholder() {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Container(

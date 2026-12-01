@@ -81,7 +81,7 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            FoodImage(emoji: menu.emoji, width: double.infinity, height: 180, radius: 16),
+            FoodImage(emoji: menu.emoji, imageUrl: menu.imageUrl, width: double.infinity, height: 180, radius: 16),
             const SizedBox(height: 20),
             if (menu.isRepresentative) ...[
               Text('인기 메뉴', style: AppText.small.copyWith(color: AppColors.primary)),
