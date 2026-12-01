@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -196,10 +198,33 @@ class FoodImage extends StatelessWidget {
   final double radius;
   final bool grayscale;
 
+  // 네이버 지도 사진 서버. 주소 뒤에 ?type=f240_240을 붙이면 240px 작은 사진을 줌
+  // (메뉴 사진 기준 원본 약 851KB → 약 12KB). f320_320, f640_640, w240 같은 다른 값은 404라 240만 씀
+  static const _thumbHost = 'ldb-phinf.pstatic.net';
+  static const _thumbType = 'f240_240';
+  // 화면에 그리는 크기가 이 값 이하인 칸만 작은 사진을 씀 (240px = 120 x 화면 2배 밀도)
+  static const _thumbMaxSize = 120.0;
+
+  // 가로·세로가 정해져 있고 둘 다 작은 칸인지 (메뉴판 76px 사진 등)
+  bool get _isSmall {
+    final w = width;
+    final h = height;
+    if (w == null || h == null || !w.isFinite || !h.isFinite) return false;
+    return w <= _thumbMaxSize && h <= _thumbMaxSize;
+  }
+
+  // 작은 사진 주소: 네이버 지도 사진이고 다른 값(?)이 안 붙어 있을 때만 type을 붙임
+  String _thumbUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host != _thumbHost || uri.hasQuery) return url;
+    return '$url?type=$_thumbType';
+  }
+
   @override
   Widget build(BuildContext context) {
     final url = imageUrl?.trim() ?? '';
     if (url.isEmpty) return _placeholder();
+    final src = _isSmall ? _thumbUrl(url) : url;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox(
@@ -208,20 +233,42 @@ class FoodImage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.network(
-              url,
-              fit: BoxFit.cover,
-              // 가게 사진은 다른 사이트(네이버) 주소라 웹에서 CORS로 막힐 수 있음
-              // → 막히면 <img> 태그로 대신 띄움
-              webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-              loadingBuilder: (context, child, progress) => progress == null ? child : _placeholder(),
-              errorBuilder: (context, error, stack) => _placeholder(),
-            ),
+            // 작은 사진을 못 받으면 원본으로 한 번 더 시도
+            _network(context, src, src == url ? null : url),
             // 영업 종료 가게는 흐리게
             if (grayscale) const ColoredBox(color: Color(0x99FFFFFF)),
           ],
         ),
       ),
+    );
+  }
+
+  // 사진 불러오기. 실패하면 retryUrl(원본)로 다시, 그것도 실패하면 이모지 자리 표시
+  Widget _network(BuildContext context, String src, String? retryUrl) {
+    Widget onError() => retryUrl != null ? _network(context, retryUrl, null) : _placeholder();
+
+    if (kIsWeb) {
+      // 웹: 브라우저가 알아서 캐시함
+      // 가게 사진은 다른 사이트(네이버) 주소라 CORS로 막힐 수 있음 → 막히면 <img> 태그로 대신 띄움
+      return Image.network(
+        src,
+        fit: BoxFit.cover,
+        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+        loadingBuilder: (context, child, progress) => progress == null ? child : _placeholder(),
+        errorBuilder: (context, error, stack) => onError(),
+      );
+    }
+
+    // 폰 앱: 기기 저장소에 캐시해서 다음에 열 때 다시 안 받음
+    // memCacheWidth: 메모리에는 화면에 그릴 크기만큼만 줄여서 올림 (원본 크기로 올리면 메모리 낭비)
+    final w = width;
+    final cacheWidth = (w != null && w.isFinite) ? (w * MediaQuery.devicePixelRatioOf(context)).round() : null;
+    return CachedNetworkImage(
+      imageUrl: src,
+      fit: BoxFit.cover,
+      memCacheWidth: cacheWidth,
+      placeholder: (context, url) => _placeholder(),
+      errorWidget: (context, url, error) => onError(),
     );
   }
 
