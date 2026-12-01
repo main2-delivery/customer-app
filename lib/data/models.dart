@@ -38,6 +38,7 @@ class Store {
     required this.emoji,
     this.firstOrderFree = false,
     this.categoryName = '',
+    this.imageUrl,
   });
 
   final int storeId;
@@ -56,6 +57,7 @@ class Store {
   final String status; // OPEN / PREPARING / PAUSED / CLOSED (V0 스키마 기준)
   final String emoji;
   final bool firstOrderFree;
+  final String? imageUrl; // 가게 대표 사진 (없으면 이모지)
 
   bool get isOpen => status == 'OPEN';
   String get statusLabel => switch (status) {
@@ -77,6 +79,7 @@ class Menu {
     this.description,
     this.isSoldOut = false,
     this.isRepresentative = false,
+    this.imageUrl,
   });
 
   final int menuId;
@@ -88,6 +91,7 @@ class Menu {
   final String? description;
   final bool isSoldOut;
   final bool isRepresentative;
+  final String? imageUrl; // 메뉴 사진 (없으면 이모지)
 
   /// 장바구니에 담을 수 있는지 (가격 없음·품절 불가)
   bool get canOrder => price != null && !isSoldOut;
@@ -213,14 +217,15 @@ enum OrderStatus {
       };
 
   /// 화면의 진행 표시 위치 (orderSteps 순서)
+  /// '접수' 단계는 화면에서 뺌 → 가게가 접수하면 바로 '조리 중'으로 보여 줌
   int get step => switch (this) {
         OrderStatus.pending => 0,
         OrderStatus.accepted => 1,
-        OrderStatus.cooking => 2,
-        OrderStatus.cooked => 3,
-        OrderStatus.delivering => 4,
-        OrderStatus.arrived => 5,
-        OrderStatus.delivered => 5,
+        OrderStatus.cooking => 1,
+        OrderStatus.cooked => 2,
+        OrderStatus.delivering => 3,
+        OrderStatus.arrived => 4,
+        OrderStatus.delivered => 4,
         OrderStatus.canceled => 0,
         OrderStatus.rejected => 0,
       };
@@ -237,7 +242,22 @@ enum OrderStatus {
       };
 }
 
-const orderSteps = ['접수 대기', '접수', '조리 중', '조리 완료', '배달 중', '도착'];
+const orderSteps = ['접수 대기', '조리 중', '조리 완료', '배달 중', '도착'];
+
+/// 주문 추적 지도에 찍을 좌표 (GET /api/customer/orders/{id}/tracking)
+class TrackingPoints {
+  const TrackingPoints({
+    required this.storeLat,
+    required this.storeLng,
+    required this.destLat,
+    required this.destLng,
+  });
+
+  final double storeLat; // 가게
+  final double storeLng;
+  final double destLat; // 배달지 (주문 시점 주소)
+  final double destLng;
+}
 
 class OrderItem {
   const OrderItem({required this.menuId, required this.menuName, required this.unitPrice, required this.quantity});

@@ -4,6 +4,7 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
+import '../../data/map_config.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../../state/app_state.dart';
@@ -11,6 +12,7 @@ import '../common/fake_map.dart';
 import '../review/review_write_screen.dart';
 import 'order_cancel_done_screen.dart';
 import 'order_detail_screen.dart';
+import 'tracking_kakao_map.dart';
 
 /// USR-07 주문 추적 (결제완료 · 주문접수 · 조리중 · 배달중 · 로봇도착 · 배달완료, 접힘/펼침)
 /// USR-09_주문취소_확인모달
@@ -29,6 +31,7 @@ class OrderTrackingScreen extends StatefulWidget {
 class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   late final AppState _app;
   bool _started = false;
+  TrackingPoints? _points; // 실제 지도에 찍을 가게·집 좌표 (없으면 가짜 지도)
 
   @override
   void didChangeDependencies() {
@@ -37,6 +40,17 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       _app = AppScope.of(context).app;
       _app.startTracking(widget.orderId); // 화면에 들어오면 구독
       _started = true;
+      if (MapConfig.ready) _loadPoints(); // 카카오맵 키가 있을 때만 좌표를 받아 옴
+    }
+  }
+
+  Future<void> _loadPoints() async {
+    final api = AppScope.of(context).api;
+    try {
+      final points = await api.getTrackingPoints(widget.orderId);
+      if (mounted) setState(() => _points = points);
+    } catch (e) {
+      debugPrint('[OrderTracking] 지도 좌표를 못 받아서 가짜 지도로 보여 줌: $e');
     }
   }
 
@@ -104,7 +118,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         return Scaffold(
           body: Stack(
             children: [
-              Positioned.fill(child: _TrackingMap(order: order)),
+              Positioned.fill(child: _map(context, order)),
               // 상단 버튼
               SafeArea(
                 child: Padding(
@@ -152,6 +166,19 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           ),
         );
       },
+    );
+  }
+
+  // 키·좌표가 있으면 실제 카카오맵, 없으면 기존 가짜 지도
+  Widget _map(BuildContext context, Order order) {
+    final points = _points;
+    if (points == null) return _TrackingMap(order: order);
+    // 웹에서는 지도 위에 겹친 버튼의 터치가 지도로 먹힐 수 있어서,
+    // 위쪽 버튼 줄과 아래 시트 자리는 비우고 그 사이에만 지도를 둠
+    final media = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: media.padding.top + 60, bottom: media.size.height * 0.45),
+      child: TrackingKakaoMap(points: points, storeName: order.storeName),
     );
   }
 }
@@ -484,7 +511,7 @@ class _TrackingSheet extends StatelessWidget {
   }
 }
 
-/// 결제완료 · 접수 · 조리 중 · 배달 중 · 도착 5단계
+/// 접수 대기 · 조리 중 · 조리 완료 · 배달 중 · 도착 5단계 ('접수' 단계는 뺌)
 class _StepIndicator extends StatelessWidget {
   const _StepIndicator({required this.step, required this.done});
 

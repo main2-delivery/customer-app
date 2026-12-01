@@ -4,6 +4,9 @@ import 'dart:math';
 import 'mock_data.dart';
 import 'models.dart';
 
+/// 가게 목록 한 번에 받는 개수 (홈 무한 스크롤)
+const storePageSize = 20;
+
 /// 서버 API 인터페이스
 /// - HttpDdipApi: 실제 백엔드 (http_api.dart)
 /// - MockDdipApi: 서버 없이 화면만 볼 때 (flutter run --dart-define=USE_MOCK=true)
@@ -27,7 +30,15 @@ abstract class DdipApi {
 
   // 가게·메뉴
   Future<List<StoreCategory>> getCategories();
-  Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'});
+  /// 거리순·검색어 없음이면 [page] 단위(storePageSize개)로 받음.
+  /// 검색어·별점순은 서버가 지원하지 않아 앱에서 거르고 정렬하므로 page 0에 최대 50개만 받음
+  Future<List<Store>> getStores({
+    int? categoryId,
+    String? keyword,
+    String sort = 'distance',
+    int page = 0,
+    int size = storePageSize,
+  });
   Future<Store> getStore(int storeId);
   Future<List<Menu>> getMenus(int storeId);
   Future<List<Review>> getStoreReviews(int storeId);
@@ -78,6 +89,9 @@ abstract class DdipApi {
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
   Future<Order> cancelOrder(int orderId);
+
+  /// 주문 추적 지도 좌표 (가게·배달지). 좌표가 없으면 null → 화면은 가짜 지도
+  Future<TrackingPoints?> getTrackingPoints(int orderId);
 
   /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
   Stream<OrderStatusEvent> watchOrder(int orderId);
@@ -144,8 +158,15 @@ class MockDdipApi implements DdipApi {
   Future<List<StoreCategory>> getCategories() async => MockData.categories;
 
   @override
-  Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'}) async {
+  Future<List<Store>> getStores({
+    int? categoryId,
+    String? keyword,
+    String sort = 'distance',
+    int page = 0,
+    int size = storePageSize,
+  }) async {
     await _delay();
+    if (page > 0) return []; // 목은 첫 페이지에 다 줌
     var list = MockData.stores.where((s) {
       if (categoryId != null && s.categoryId != categoryId) return false;
       if (keyword != null && keyword.trim().isNotEmpty) {
@@ -358,6 +379,9 @@ class MockDdipApi implements DdipApi {
     _orders[index] = canceled;
     return canceled;
   }
+
+  @override
+  Future<TrackingPoints?> getTrackingPoints(int orderId) async => null; // 목: 가짜 지도로 보여 줌
 
   @override
   Future<Order> getOrder(int orderId) async {

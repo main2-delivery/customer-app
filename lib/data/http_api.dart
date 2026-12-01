@@ -11,7 +11,7 @@ import 'models.dart';
 
 /// 실제 백엔드(customer-server)와 통신하는 API
 ///
-/// 서버에 아직 없는 기능(리뷰·주소 검색)은 목(MockDdipApi)으로 대신한다.
+/// 서버에 아직 없는 기능(내 리뷰 목록·리뷰 작성 연결 전)은 목(MockDdipApi)으로 대신한다.
 /// 사용자는 로그인 쿠키로 정해진다 (DUDU-13·32, docs/auth.md).
 /// - 웹: 브라우저가 쿠키를 저장·전송 (fetch credentials: include)
 /// - 앱: client_io.dart의 쿠키 보관함이 저장·전송
@@ -228,7 +228,28 @@ class HttpDdipApi implements DdipApi {
   // ---------------------------------------------------------------------------
 
   @override
-  Future<List<Review>> getStoreReviews(int storeId) => _fallback.getStoreReviews(storeId);
+  Future<List<Review>> getStoreReviews(int storeId) async {
+    final json = await _send('GET', '/api/customer/stores/$storeId/reviews', query: {
+      'page': '0',
+      'size': '20',
+    }) as Map<String, dynamic>;
+    final storeName = _storeCache[storeId]?.storeName ?? '';
+    final reviews = (json['reviews'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+    return [
+      for (final r in reviews)
+        Review(
+          reviewId: _int(r['reviewId']),
+          storeId: storeId,
+          storeName: storeName,
+          nickname: _str(r['nickname']),
+          rating: _double(r['rating']), // 수집(네이버) 리뷰는 별점이 없어서 0
+          body: _str(r['body']),
+          menuSummary: '', // 서버 리뷰 응답에는 주문 메뉴가 없음
+          createdAt: _date(r['createdAt']) ?? DateTime.now(),
+          reply: r['reply'] as String?,
+        ),
+    ];
+  }
 
   // 주소 검색: 서버가 카카오 주소 검색으로 후보 목록을 돌려줌 (DUDU-77)
   // 후보에 좌표(lat, lng)가 들어 있어서, 선택한 주소를 저장할 때 같이 보냄
@@ -295,10 +316,19 @@ class HttpDdipApi implements DdipApi {
   }
 
   @override
-  Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'}) async {
+  Future<List<Store>> getStores({
+    int? categoryId,
+    String? keyword,
+    String sort = 'distance',
+    int page = 0,
+    int size = storePageSize,
+  }) async {
+    // 검색어·별점순은 받은 목록 안에서 거르고 정렬해야 해서 한 번에 50개(서버 최대)를 받음
+    final paged = (keyword?.trim() ?? '').isEmpty && sort == 'distance';
+    if (!paged && page > 0) return [];
     final data = await _send('GET', '/api/customer/stores', query: {
-      'page': '0',
-      'size': '50',
+      'page': '$page',
+      'size': paged ? '$size' : '50',
       if (categoryId != null) 'categoryId': '$categoryId',
     }) as List<dynamic>;
 
@@ -334,6 +364,7 @@ class HttpDdipApi implements DdipApi {
       closeTime: '',
       status: json['status'] as String? ?? 'CLOSED',
       emoji: categoryEmoji(categoryName),
+      imageUrl: json['imageUrl'] as String?,
     );
   }
 
@@ -357,6 +388,7 @@ class HttpDdipApi implements DdipApi {
       closeTime: _time(json['closeTime']),
       status: json['status'] as String? ?? 'CLOSED',
       emoji: cached?.emoji ?? '🍽️',
+      imageUrl: json['imageUrl'] as String? ?? cached?.imageUrl,
     );
     _storeCache[storeId] = store;
     return store;
@@ -378,6 +410,7 @@ class HttpDdipApi implements DdipApi {
           description: json['description'] as String?,
           isSoldOut: json['soldOut'] == true,
           isRepresentative: json['representative'] == true,
+          imageUrl: json['imageUrl'] as String?,
         ),
     ];
   }
@@ -414,6 +447,7 @@ class HttpDdipApi implements DdipApi {
       closeTime: cached?.closeTime ?? '',
       status: json['status'] as String? ?? 'CLOSED',
       emoji: categoryEmoji(categoryName),
+      imageUrl: json['imageUrl'] as String?,
     );
     _storeCache.putIfAbsent(storeId, () => store);
     return store;
@@ -635,6 +669,26 @@ class HttpDdipApi implements DdipApi {
       createdAt: createdAt,
     );
   }
+
+  @override
+  Future<TrackingPoints?> getTrackingPoints(int orderId) async {
+    final json = await _send('GET', '/api/customer/orders/$orderId/tracking') as Map<String, dynamic>;
+    final store = json['store'] as Map<String, dynamic>?;
+    final dest = json['destination'] as Map<String, dynamic>?;
+    final storeLat = _coord(store?['lat']);
+    final storeLng = _coord(store?['lng']);
+    final destLat = _coord(dest?['lat']);
+    final destLng = _coord(dest?['lng']);
+    if (storeLat == null || storeLng == null || destLat == null || destLng == null) return null;
+    return TrackingPoints(storeLat: storeLat, storeLng: storeLng, destLat: destLat, destLng: destLng);
+  }
+
+  // 좌표는 BigDecimal이라 숫자 또는 문자열로 올 수 있음
+  static double? _coord(Object? value) => switch (value) {
+        num n => n.toDouble(),
+        String s => double.tryParse(s),
+        _ => null,
+      };
 
   @override
   Future<Order> getOrder(int orderId) async {

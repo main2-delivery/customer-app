@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
@@ -18,16 +19,63 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String _sort = 'distance';
-  late Future<List<Store>> _stores;
+
+  // 가게 목록: 처음엔 20개만 받고, 아래로 내리면 다음 20개 (무한 스크롤)
+  final List<Store> _stores = [];
+  int _page = 0;
+  bool _hasMore = true;
+  bool _loading = false;
+  Object? _error;
+  int _generation = 0; // 정렬을 바꾸면 이전 요청 결과는 버리기 위한 번호
+  bool _started = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _load();
+    if (!_started) {
+      _started = true;
+      _reload();
+    }
   }
 
-  void _load() {
-    _stores = AppScope.of(context).api.getStores(sort: _sort);
+  void _reload() {
+    _generation++;
+    _stores.clear();
+    _page = 0;
+    _hasMore = true;
+    _loading = false;
+    _error = null;
+    _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || !_hasMore) return;
+    final api = AppScope.of(context).api;
+    final generation = _generation;
+    _loading = true;
+    try {
+      final next = await api.getStores(sort: _sort, page: _page);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _stores.addAll(next);
+        _page++;
+        // 별점순은 한 번에 받아서 정렬하므로 다음 페이지 없음
+        _hasMore = _sort == 'distance' && next.length == storePageSize;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  // 목록 끝에 가까워지면 다음 페이지
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.extentAfter < 600) _loadMore();
+    return false;
   }
 
   @override
@@ -35,7 +83,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final app = AppScope.of(context).app;
     return Scaffold(
       body: SafeArea(
-        child: ListView(
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           children: [
             // 주소 선택
@@ -116,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   initialValue: _sort,
                   onSelected: (v) => setState(() {
                     _sort = v;
-                    _load();
+                    _reload();
                   }),
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'distance', child: Text('거리순')),
@@ -132,39 +182,38 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            FutureBuilder<List<Store>>(
-              future: _stores,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  // 예: 기본 배달 주소가 없으면 서버가 가게 목록을 줄 수 없음
-                  return Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      children: [
-                        Text('${snapshot.error}', style: AppText.caption, textAlign: TextAlign.center),
-                        const SizedBox(height: 8),
-                        TextButton(onPressed: () => setState(_load), child: const Text('다시 시도')),
-                      ],
-                    ),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                return Column(
+            if (_error != null && _stores.isEmpty)
+              // 예: 기본 배달 주소가 없으면 서버가 가게 목록을 줄 수 없음
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
                   children: [
-                    for (final s in snapshot.data!) ...[
-                      StoreCard(store: s, showFavorite: true),
-                      const SizedBox(height: 16),
-                    ],
+                    Text('$_error', style: AppText.caption, textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    TextButton(onPressed: () => setState(_reload), child: const Text('다시 시도')),
                   ],
-                );
-              },
-            ),
+                ),
+              )
+            else if (_stores.isEmpty && (_loading || _hasMore))
+              const Padding(
+                padding: EdgeInsets.all(40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_stores.isEmpty)
+              const EmptyView(emoji: '🏪', message: '배달 가능한 가게가 없어요.\n배달 주소를 확인해 주세요.')
+            else ...[
+              for (final s in _stores) ...[
+                StoreCard(store: s, showFavorite: true),
+                const SizedBox(height: 16),
+              ],
+              if (_hasMore)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+            ],
           ],
+          ),
         ),
       ),
     );

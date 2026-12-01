@@ -80,7 +80,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         slivers: [
           if (_tab == 0) ...[
             SliverToBoxAdapter(
-              child: SizedBox(height: 180, child: FoodImage(emoji: store.emoji, radius: 0, grayscale: !store.isOpen)),
+              child: SizedBox(height: 180, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
             ),
             SliverToBoxAdapter(
               child: Transform.translate(offset: const Offset(0, -20), child: _StoreHeader(store: store)),
@@ -187,6 +187,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         final reviews = snapshot.data ?? const <Review>[];
         final dist = List<int>.filled(5, 0);
         for (final r in reviews) {
+          if (r.rating <= 0) continue; // 별점 없는 수집 리뷰는 분포에서 뺌
           var star = r.rating.round();
           if (star < 1) star = 1;
           if (star > 5) star = 5;
@@ -432,7 +433,7 @@ class _MenuTile extends StatelessWidget {
               ],
             )
           else
-            FoodImage(emoji: menu.emoji, width: 76, height: 76),
+            FoodImage(emoji: menu.emoji, imageUrl: menu.imageUrl, width: 76, height: 76),
         ],
       ),
     );
@@ -459,10 +460,15 @@ class ReviewCard extends StatelessWidget {
               Text(dateDot(review.createdAt), style: AppText.small),
             ],
           ),
-          const SizedBox(height: 10),
-          StarRow(rating: review.rating, size: 18),
-          const SizedBox(height: 10),
-          Text('주문 메뉴 · ${review.menuSummary}', style: AppText.small),
+          // 별점 없는 수집(네이버) 리뷰는 별 대신 안 보여 줌
+          if (review.rating > 0) ...[
+            const SizedBox(height: 10),
+            StarRow(rating: review.rating, size: 18),
+          ],
+          if (review.menuSummary.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('주문 메뉴 · ${review.menuSummary}', style: AppText.small),
+          ],
           const SizedBox(height: 12),
           Text(review.body, style: AppText.body),
           if (review.reply != null) ...[

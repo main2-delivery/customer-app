@@ -7,6 +7,9 @@ import '../../state/app_scope.dart';
 import '../store/store_card.dart';
 
 /// USR-03_주변가게검색_결과
+///
+/// - 평소엔 검색창을 숨기고 오른쪽 위 🔍 아이콘만 보임. 아이콘을 누르면 검색창이 열림
+/// - 홈에서 카테고리를 누르고 들어오면 제목이 카테고리 이름으로 바뀌고 그 카테고리 가게만 보여 줌
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key, this.initialCategoryId});
 
@@ -17,18 +20,11 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  late final _keyword = TextEditingController(text: _initialKeyword());
+  final _keyword = TextEditingController();
+  late int? _categoryId = widget.initialCategoryId;
+  bool _searching = false; // 검색창이 열려 있는지
   String _sort = 'distance';
   Future<List<Store>>? _stores;
-
-  String _initialKeyword() {
-    final id = widget.initialCategoryId;
-    if (id == null) return '';
-    for (final c in AppScope.of(context).app.categories) {
-      if (c.categoryId == id) return c.name;
-    }
-    return '';
-  }
 
   @override
   void didChangeDependencies() {
@@ -42,12 +38,39 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Future<List<Store>> _fetch() => AppScope.of(context).api.getStores(keyword: _keyword.text, sort: _sort);
+  // 카테고리는 서버에서 거르고(categoryId), 검색어는 받은 목록 안에서 거름
+  Future<List<Store>> _fetch() =>
+      AppScope.of(context).api.getStores(categoryId: _categoryId, keyword: _keyword.text, sort: _sort, size: 50);
 
   void _reload() => setState(() => _stores = _fetch());
 
+  String? get _categoryName {
+    final id = _categoryId;
+    if (id == null) return null;
+    for (final c in AppScope.of(context).app.categories) {
+      if (c.categoryId == id) return c.name;
+    }
+    return null;
+  }
+
+  void _openSearch() => setState(() => _searching = true);
+
+  // 검색창을 닫으면 검색어도 지우고 다시 불러옴
+  void _closeSearch() {
+    final hadKeyword = _keyword.text.isNotEmpty;
+    _keyword.clear();
+    setState(() => _searching = false);
+    if (hadKeyword) _reload();
+  }
+
+  void _clearCategory() {
+    _categoryId = null;
+    _reload();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final categoryName = _categoryName;
     return Scaffold(
       body: SafeArea(
         child: FutureBuilder<List<Store>>(
@@ -57,17 +80,42 @@ class _SearchScreenState extends State<SearchScreen> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               children: [
-                const Text('주변 맛집', style: AppText.title),
-                const SizedBox(height: 16),
-                AppInput(
-                  hint: '가게 이름, 메뉴, 카테고리',
-                  controller: _keyword,
-                  prefixIcon: Icons.search,
-                  onSubmitted: (_) => _reload(),
+                // 제목 + 검색 아이콘 (아이콘을 누르면 검색창으로 바뀜)
+                SizedBox(
+                  height: 48,
+                  child: _searching
+                      ? Row(
+                          children: [
+                            Expanded(
+                              child: AppInput(
+                                hint: categoryName == null ? '가게 이름, 카테고리' : '$categoryName 가게 이름',
+                                controller: _keyword,
+                                prefixIcon: Icons.search,
+                                onSubmitted: (_) => _reload(),
+                              ),
+                            ),
+                            TextButton(onPressed: _closeSearch, child: const Text('닫기')),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(child: Text(categoryName ?? '주변 맛집', style: AppText.title)),
+                            IconButton(
+                              tooltip: '검색',
+                              icon: const Icon(Icons.search, color: AppColors.textPrimary),
+                              onPressed: _openSearch,
+                            ),
+                          ],
+                        ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Row(
                   children: [
+                    // 카테고리로 들어왔으면 눌러서 전체 보기로
+                    if (categoryName != null) ...[
+                      ChoiceChipBox(label: '$categoryName ✕', selected: true, onTap: _clearCategory),
+                      const SizedBox(width: 8),
+                    ],
                     ChoiceChipBox(
                       label: '거리순',
                       selected: _sort == 'distance',
@@ -86,7 +134,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       },
                     ),
                     const Spacer(),
-                    if (stores != null) Text('내 주변 가게 ${stores.length}곳', style: AppText.caption),
+                    if (stores != null) Text('${stores.length}곳', style: AppText.caption),
                   ],
                 ),
                 const SizedBox(height: 20),

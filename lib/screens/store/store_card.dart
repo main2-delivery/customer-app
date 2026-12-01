@@ -27,7 +27,7 @@ class StoreCard extends StatelessWidget {
             children: [
               AspectRatio(
                 aspectRatio: 16 / 11,
-                child: FoodImage(emoji: store.emoji, grayscale: !store.isOpen),
+                child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, grayscale: !store.isOpen),
               ),
               Positioned(
                 top: 10,

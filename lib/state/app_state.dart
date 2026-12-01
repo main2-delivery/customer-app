@@ -90,11 +90,17 @@ class AppState extends ChangeNotifier {
   /// 로그인 직후·앱 시작 시 한 번에 불러오기
   /// 하나가 실패해도(예: 아직 쿠키 로그인을 지원하지 않는 API) 로그인은 유지하고 나머지는 계속 불러옴
   Future<void> refreshAll() async {
-    categories = await _tryLoad(api.getCategories, categories);
-    addresses = await _tryLoad(api.getAddresses, addresses);
-    orders = await _tryLoad(api.getOrders, orders);
-    myReviews = await _tryLoad(api.getMyReviews, myReviews);
-    final favorites = await _tryLoad(api.getFavorites, favoriteStores.values.toList());
+    // 서로 상관없는 요청이라 하나씩 기다리지 않고 동시에 보냄 (제일 느린 하나만큼만 걸림)
+    final categoriesF = _tryLoad(api.getCategories, categories);
+    final addressesF = _tryLoad(api.getAddresses, addresses);
+    final ordersF = _tryLoad(api.getOrders, orders);
+    final reviewsF = _tryLoad(api.getMyReviews, myReviews);
+    final favoritesF = _tryLoad(api.getFavorites, favoriteStores.values.toList());
+    categories = await categoriesF;
+    addresses = await addressesF;
+    orders = await ordersF;
+    myReviews = await reviewsF;
+    final favorites = await favoritesF;
     favoriteStores
       ..clear()
       ..addEntries(favorites.map((s) => MapEntry(s.storeId, s)));
