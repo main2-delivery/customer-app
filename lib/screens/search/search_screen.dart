@@ -68,6 +68,17 @@ class _SearchScreenState extends State<SearchScreen> {
     _reload();
   }
 
+  // 목록이 비었을 때 문구: 검색어가 있으면 검색 결과 없음, 카테고리만 골랐으면 다른 카테고리 안내
+  Widget _emptyView(bool categorySelected) {
+    if (_keyword.text.trim().isNotEmpty) {
+      return const EmptyView(emoji: '🔍', message: '검색 결과가 없어요.\n다른 키워드로 찾아보세요.');
+    }
+    if (categorySelected) {
+      return const EmptyView(emoji: '🏪', message: '이 주소로 배달 가능한 가게가 없어요.\n다른 카테고리를 골라 보세요.');
+    }
+    return const EmptyView(emoji: '🏪', message: '배달 가능한 가게가 없어요.\n배달 주소를 확인해 주세요.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final categoryName = _categoryName;
@@ -146,7 +157,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 else if (stores == null)
                   const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
                 else if (stores.isEmpty)
-                  const EmptyView(emoji: '🔍', message: '검색 결과가 없어요.\n다른 키워드로 찾아보세요.')
+                  _emptyView(categoryName != null)
                 else
                   for (final s in stores) ...[
                     StoreCard(store: s, showFavorite: true),

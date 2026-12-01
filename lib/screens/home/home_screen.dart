@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/category_image.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
@@ -127,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            // 카테고리 4 x 2
+            // 카테고리 전체 (한 줄에 4개씩, 서버 sort_order 순서)
             GridView.count(
               crossAxisCount: 4,
               shrinkWrap: true,
@@ -135,20 +136,14 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSpacing: 12,
               childAspectRatio: 0.9,
               children: [
-                for (final c in app.categories.take(8))
+                for (final c in app.categories)
                   InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () => MainShell.switchTab(context, 1, categoryId: c.categoryId),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          alignment: Alignment.center,
-                          decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
-                          child: Text(c.emoji, style: const TextStyle(fontSize: 26)),
-                        ),
+                        _CategoryIcon(category: c),
                         const SizedBox(height: 6),
                         Text(c.name, style: AppText.small.copyWith(color: AppColors.textPrimary)),
                       ],
@@ -257,6 +252,33 @@ class _Banner extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// 카테고리 그림 (그림 파일이 없거나 못 읽으면 이모지로 대신 보여 줌)
+class _CategoryIcon extends StatelessWidget {
+  const _CategoryIcon({required this.category});
+
+  final StoreCategory category;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: 56,
+      height: 56,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
+      child: Text(category.emoji, style: const TextStyle(fontSize: 26)),
+    );
+    final path = categoryImage(category.name);
+    if (path == null) return fallback;
+    return Image.asset(
+      path,
+      width: 60,
+      height: 60,
+      fit: BoxFit.contain,
+      errorBuilder: (context, error, stack) => fallback,
     );
   }
 }
