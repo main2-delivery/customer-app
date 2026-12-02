@@ -104,6 +104,10 @@ abstract class DdipApi {
   // 리뷰
   Future<List<Review>> getMyReviews();
   Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname});
+
+  // 알림센터 (DUDU-93)
+  Future<NotificationPage> getNotifications({int page = 0, int size = 20});
+  Future<void> markNotificationRead(int notificationId);
 }
 
 class MockDdipApi implements DdipApi {
@@ -591,6 +595,45 @@ class MockDdipApi implements DdipApi {
     final index = _orders.indexWhere((o) => o.orderId == order.orderId);
     if (index >= 0) _orders[index] = _orders[index].copyWith(reviewed: true);
     return review;
+  }
+
+  // 알림센터: 목 주문 첫 번째 기준으로 알림 두 개
+  late final List<AppNotification> _notifications = [
+    AppNotification(
+      notificationId: 2,
+      orderId: MockData.orders.first.orderId,
+      status: 'COOKED',
+      title: '음식이 다 됐어요',
+      body: '${MockData.orders.first.storeName} · 곧 배달을 시작해요',
+      read: false,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+    ),
+    AppNotification(
+      notificationId: 1,
+      orderId: MockData.orders.first.orderId,
+      status: 'ACCEPTED',
+      title: '주문이 접수됐어요',
+      body: '${MockData.orders.first.storeName} · 약 20분 뒤 조리 완료',
+      read: true,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 25)),
+    ),
+  ];
+
+  @override
+  Future<NotificationPage> getNotifications({int page = 0, int size = 20}) async {
+    await _delay();
+    var unread = 0;
+    for (final n in _notifications) {
+      if (!n.read) unread++;
+    }
+    return NotificationPage(items: page == 0 ? List.of(_notifications) : const [], unreadCount: unread, hasNext: false);
+  }
+
+  @override
+  Future<void> markNotificationRead(int notificationId) async {
+    await _delay(100);
+    final index = _notifications.indexWhere((n) => n.notificationId == notificationId);
+    if (index >= 0) _notifications[index] = _notifications[index].copyWith(read: true);
   }
 }
 

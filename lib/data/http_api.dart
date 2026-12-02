@@ -460,6 +460,39 @@ class HttpDdipApi implements DdipApi {
   Future<void> removeFavorite(int storeId) => _send('DELETE', '/api/customer/favorites/$storeId');
 
   // ---------------------------------------------------------------------------
+  // 알림센터 (DUDU-93)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<NotificationPage> getNotifications({int page = 0, int size = 20}) async {
+    final json = await _send('GET', '/api/customer/notifications', query: {
+      'page': '$page',
+      'size': '$size',
+    }) as Map<String, dynamic>;
+    final list = (json['notifications'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+    return NotificationPage(
+      items: [
+        for (final n in list)
+          AppNotification(
+            notificationId: _int(n['notificationId']),
+            orderId: _int(n['orderId']),
+            status: _str(n['status']),
+            title: _str(n['title']),
+            body: _str(n['body']),
+            read: n['read'] == true,
+            createdAt: _date(n['createdAt']) ?? DateTime.now(),
+          ),
+      ],
+      unreadCount: _int(json['unreadCount']),
+      hasNext: json['hasNext'] == true,
+    );
+  }
+
+  @override
+  Future<void> markNotificationRead(int notificationId) =>
+      _send('PATCH', '/api/customer/notifications/$notificationId/read');
+
+  // ---------------------------------------------------------------------------
   // 주소 (DUDU-19)
   // ---------------------------------------------------------------------------
 

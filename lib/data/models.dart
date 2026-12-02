@@ -429,3 +429,43 @@ String categoryEmoji(String name) {
   }
   return '🍽️';
 }
+
+/// 알림센터 한 줄 (DUDU-93). Flutter의 Notification과 이름이 겹쳐서 AppNotification
+class AppNotification {
+  const AppNotification({
+    required this.notificationId,
+    required this.orderId,
+    required this.status,
+    required this.title,
+    required this.body,
+    required this.read,
+    required this.createdAt,
+  });
+
+  final int notificationId;
+  final int orderId; // 누르면 이 주문의 추적 화면으로
+  final String status; // 알림 당시 주문 상태 (ACCEPTED 등)
+  final String title;
+  final String body;
+  final bool read;
+  final DateTime createdAt;
+
+  AppNotification copyWith({bool? read}) => AppNotification(
+        notificationId: notificationId,
+        orderId: orderId,
+        status: status,
+        title: title,
+        body: body,
+        read: read ?? this.read,
+        createdAt: createdAt,
+      );
+}
+
+/// 알림 목록 한 페이지 + 안 읽은 개수
+class NotificationPage {
+  const NotificationPage({required this.items, required this.unreadCount, required this.hasNext});
+
+  final List<AppNotification> items;
+  final int unreadCount;
+  final bool hasNext;
+}
