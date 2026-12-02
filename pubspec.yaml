@@ -39,6 +39,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   geolocator: ^14.1.2
   kakao_maps_flutter: ^0.2.1  # 카카오맵 (Android·iOS·웹)
+  web: ^1.1.0                 # 웹에서 토스 결제 페이지 이동 (DUDU-71)
   cached_network_image: ^3.4.1  # 폰 앱 사진 기기 캐시 (웹은 브라우저 캐시)
 
 dev_dependencies:

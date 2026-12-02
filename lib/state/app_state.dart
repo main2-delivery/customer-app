@@ -203,7 +203,8 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------- 주문 ----------
-  Future<Order> placeOrder({
+  /// 주문 생성 = 결제 준비. 결제가 필요하면(needsPayment) 화면이 토스 결제창을 염
+  Future<CheckoutResult> placeOrder({
     required String orderKey,
     required Store store,
     required List<CartItem> items,
@@ -212,7 +213,7 @@ class AppState extends ChangeNotifier {
     String? requestStore,
     String? requestRider,
   }) async {
-    final order = await api.createOrder(
+    final result = await api.createOrder(
       orderKey: orderKey,
       store: store,
       items: items,
@@ -221,9 +222,22 @@ class AppState extends ChangeNotifier {
       requestStore: requestStore,
       requestRider: requestRider,
     );
-    orders = await api.getOrders();
-    _upsertOrder(order); // 목록 항목을 메뉴까지 있는 상세로 바꿔 둠
-    return order;
+    final order = result.order;
+    if (order != null) {
+      orders = await api.getOrders();
+      _upsertOrder(order); // 목록 항목을 메뉴까지 있는 상세로 바꿔 둠
+    }
+    return result;
+  }
+
+  /// 토스 결제창에서 돌아온 값으로 승인 → 주문 번호. 서버가 승인 후 장바구니를 비움
+  Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async {
+    final orderId = await api.confirmPayment(paymentKey: paymentKey, pgOrderId: pgOrderId, amount: amount);
+    orders = await _tryLoad(api.getOrders, orders);
+    await loadOrder(orderId);
+    await cart?.refresh();
+    notifyListeners();
+    return orderId;
   }
 
   Future<Order> cancelOrder(int orderId) async {

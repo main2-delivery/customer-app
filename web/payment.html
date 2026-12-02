@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>띱 결제</title>
+  <!-- 토스페이먼츠 결제위젯 SDK v2 (DUDU-71) -->
+  <script src="https://js.tosspayments.com/v2/standard"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #F2F4F6; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #191F28; }
+    .wrap { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #fff; padding: 20px 16px 32px; }
+    h1 { font-size: 20px; margin: 4px 0 16px; }
+    .summary { background: #FFF4EE; border-radius: 12px; padding: 14px 16px; margin-bottom: 8px; }
+    .summary .name { font-size: 14px; color: #4E5968; }
+    .summary .amount { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .notice { font-size: 12px; color: #8B95A1; margin: 8px 2px 4px; }
+    button { width: 100%; border: 0; border-radius: 12px; padding: 16px; font-size: 16px; font-weight: 700; cursor: pointer; }
+    #pay { background: #FF6B35; color: #fff; margin-top: 12px; }
+    #pay:disabled { background: #FFC3AB; cursor: default; }
+    #back { background: #F2F4F6; color: #4E5968; margin-top: 8px; }
+    #error { color: #F04452; font-size: 14px; margin-top: 12px; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>결제하기</h1>
+    <div class="summary">
+      <div class="name" id="order-name"></div>
+      <div class="amount" id="amount"></div>
+    </div>
+    <p class="notice">테스트 결제예요. 실제로 돈이 나가지 않아요.</p>
+    <!-- 결제수단·약관은 토스 결제위젯이 그림 -->
+    <div id="payment-method"></div>
+    <div id="agreement"></div>
+    <button id="pay" disabled>결제하기</button>
+    <button id="back">주문 그만두고 돌아가기</button>
+    <p id="error"></p>
+  </div>
+
+  <script>
+    (async function () {
+      // 앱이 넘긴 값: 금액·주문번호는 서버가 정한 값 (여기서 바꿔도 서버 승인 때 금액 검증에 걸림)
+      const q = new URLSearchParams(location.search);
+      const clientKey = q.get('clientKey');
+      const orderId = q.get('orderId');
+      const orderName = q.get('orderName') || '띱 주문';
+      const amount = Number(q.get('amount'));
+      const successUrl = q.get('successUrl');
+      const failUrl = q.get('failUrl');
+
+      const payBtn = document.getElementById('pay');
+      const errorEl = document.getElementById('error');
+      // 결제창을 닫은 것과 같게 처리 → 앱에서 "결제를 취소했어요" + 장바구니로 (주문은 결제대기로 남았다가 정리됨)
+      document.getElementById('back').onclick = () => {
+        const fail = failUrl || (location.origin + '/payment_return.html?payment=fail');
+        location.href = fail + (fail.includes('?') ? '&' : '?') + 'code=PAY_PROCESS_CANCELED&message=' + encodeURIComponent('결제를 취소했어요');
+      };
+
+      if (!clientKey || !orderId || !amount || !successUrl || !failUrl) {
+        errorEl.textContent = '결제 정보가 없어요. 주문서에서 다시 시도해 주세요.';
+        return;
+      }
+      document.getElementById('order-name').textContent = orderName;
+      document.getElementById('amount').textContent = amount.toLocaleString('ko-KR') + '원';
+      payBtn.textContent = amount.toLocaleString('ko-KR') + '원 결제하기';
+
+      try {
+        const tossPayments = TossPayments(clientKey);
+        // 비회원 결제 (고객별 결제수단 저장은 안 씀)
+        const widgets = tossPayments.widgets({ customerKey: TossPayments.ANONYMOUS });
+        await widgets.setAmount({ currency: 'KRW', value: amount });
+        await Promise.all([
+          widgets.renderPaymentMethods({ selector: '#payment-method', variantKey: 'DEFAULT' }),
+          widgets.renderAgreement({ selector: '#agreement', variantKey: 'AGREEMENT' }),
+        ]);
+        payBtn.disabled = false;
+
+        payBtn.onclick = async () => {
+          payBtn.disabled = true;
+          errorEl.textContent = '';
+          try {
+            // 인증이 끝나면 토스가 successUrl(성공) / failUrl(실패)로 이동시킴 → 앱이 바로 승인 요청
+            await widgets.requestPayment({ orderId, orderName, successUrl, failUrl });
+          } catch (e) {
+            // 결제창을 닫는 등 이동 전에 끝난 경우
+            errorEl.textContent = e && e.message ? e.message : '결제를 진행하지 못했어요.';
+            payBtn.disabled = false;
+          }
+        };
+      } catch (e) {
+        errorEl.textContent = '결제창을 불러오지 못했어요.\n' + (e && e.message ? e.message : e);
+      }
+    })();
+  </script>
+</body>
+</html>
