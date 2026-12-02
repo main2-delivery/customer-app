@@ -6,12 +6,15 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
+import '../../data/payment/payment_config.dart';
+import '../../data/payment/payment_launcher.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
 import 'order_tracking_screen.dart';
 
-/// USR-06_주문서 / USR-06_결제_로딩 (DUDU-47)
-/// Sprint 1: 결제창 없이 버튼을 누르면 바로 주문 생성 → 주문 추적 화면
+/// USR-06_주문서 / USR-06_결제_로딩 (DUDU-47, 71)
+/// 결제하기 → 서버가 결제대기 주문 생성(금액 확정) → 토스 결제창(web/payment.html)
+/// → 결과는 앱 시작 화면에서 받아 승인 (PaymentResultScreen). 목 모드는 결제창 없이 바로 추적 화면
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -48,7 +51,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     setState(() => _paying = true);
     try {
-      final order = await scope.app.placeOrder(
+      final checkout = await scope.app.placeOrder(
         orderKey: _orderKey,
         store: cart.store!,
         items: cart.items,
@@ -57,11 +60,34 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         requestStore: _requestStore.text.trim().isEmpty ? null : _requestStore.text.trim(),
         requestRider: _requestRider.text.trim().isEmpty ? null : _requestRider.text.trim(),
       );
-      cart.reset(); // 서버는 주문이 저장되면 장바구니를 스스로 비움
       if (!mounted) return;
+
+      if (checkout.needsPayment) {
+        // 결제대기 주문: 토스 결제창으로 (장바구니는 결제 승인 뒤에 서버가 비움)
+        if (!PaymentConfig.enabled) {
+          setState(() => _paying = false);
+          await showDialog<void>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('결제창을 열 수 없어요', style: AppText.subtitle),
+              content: Text(
+                '크롬(웹)에서 TOSS_CLIENT_KEY를 넣고 실행해야 결제할 수 있어요.\n(dart_defines.json 확인)',
+                style: AppText.caption,
+              ),
+              actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
+            ),
+          );
+          return;
+        }
+        openPaymentPage(PaymentConfig.paymentPageUrl(checkout)); // 같은 탭에서 이동 (앱을 떠남)
+        return;
+      }
+
+      // 목 모드이거나, 같은 주문서에서 다시 눌렀는데 이미 결제된 주문 → 바로 추적 화면
+      cart.reset();
       final navigator = Navigator.of(context);
       navigator.popUntil((route) => route.isFirst);
-      navigator.push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: order.orderId)));
+      navigator.push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: checkout.orderId)));
     } on ApiException catch (e) {
       // 그사이 품절·가격 변경·최소금액 미달이 생겼을 수 있음 → 서버 장바구니로 다시 맞춤
       await cart.refresh();
