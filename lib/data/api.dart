@@ -108,6 +108,10 @@ abstract class DdipApi {
   // 알림센터 (DUDU-93)
   Future<NotificationPage> getNotifications({int page = 0, int size = 20});
   Future<void> markNotificationRead(int notificationId);
+
+  /// 푸시 받을 기기 토큰 등록 (로그인 후) · 해제 (로그아웃 전)
+  Future<void> registerDevice(String fcmToken);
+  Future<void> unregisterDevice(String fcmToken);
 }
 
 class MockDdipApi implements DdipApi {
@@ -635,6 +639,13 @@ class MockDdipApi implements DdipApi {
     final index = _notifications.indexWhere((n) => n.notificationId == notificationId);
     if (index >= 0) _notifications[index] = _notifications[index].copyWith(read: true);
   }
+
+  // 목에서는 푸시를 보내지 않으므로 기기 등록은 아무것도 안 함
+  @override
+  Future<void> registerDevice(String fcmToken) async {}
+
+  @override
+  Future<void> unregisterDevice(String fcmToken) async {}
 }
 
 class ApiException implements Exception {

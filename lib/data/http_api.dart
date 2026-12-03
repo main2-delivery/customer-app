@@ -492,6 +492,15 @@ class HttpDdipApi implements DdipApi {
   Future<void> markNotificationRead(int notificationId) =>
       _send('PATCH', '/api/customer/notifications/$notificationId/read');
 
+  // 토큰에 ':' 같은 문자가 있어서 주소에 넣을 때 인코딩
+  @override
+  Future<void> registerDevice(String fcmToken) =>
+      _send('PUT', '/api/customer/devices/${Uri.encodeComponent(fcmToken)}');
+
+  @override
+  Future<void> unregisterDevice(String fcmToken) =>
+      _send('DELETE', '/api/customer/devices/${Uri.encodeComponent(fcmToken)}');
+
   // ---------------------------------------------------------------------------
   // 주소 (DUDU-19)
   // ---------------------------------------------------------------------------

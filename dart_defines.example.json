@@ -1,4 +1,8 @@
 {
   "KAKAO_NATIVE_KEY": "여기에_카카오_네이티브_앱_키",
-  "KAKAO_JS_KEY": "여기에_카카오_JavaScript_키"
+  "KAKAO_JS_KEY": "여기에_카카오_JavaScript_키",
+  "FIREBASE_API_KEY": "google-services.json의 client.api_key.current_key",
+  "FIREBASE_APP_ID": "google-services.json의 client.client_info.mobilesdk_app_id",
+  "FIREBASE_SENDER_ID": "google-services.json의 project_info.project_number",
+  "FIREBASE_PROJECT_ID": "google-services.json의 project_info.project_id"
 }
