@@ -5,5 +5,8 @@
   "FIREBASE_API_KEY": "google-services.json의 client.api_key.current_key",
   "FIREBASE_APP_ID": "google-services.json의 client.client_info.mobilesdk_app_id",
   "FIREBASE_SENDER_ID": "google-services.json의 project_info.project_number",
-  "FIREBASE_PROJECT_ID": "google-services.json의 project_info.project_id"
+  "FIREBASE_PROJECT_ID": "google-services.json의 project_info.project_id",
+  "FIREBASE_WEB_API_KEY": "Firebase 콘솔 > 프로젝트 설정 > 웹 앱의 apiKey",
+  "FIREBASE_WEB_APP_ID": "Firebase 콘솔 > 프로젝트 설정 > 웹 앱의 appId",
+  "FIREBASE_VAPID_KEY": "Firebase 콘솔 > 클라우드 메시징 > 웹 푸시 인증서 키 쌍"
 }

@@ -8,7 +8,7 @@ import '../data/api.dart';
 
 /// 푸시 알림 (FCM, DUDU-93)
 ///
-/// - 안드로이드에서만 동작. 웹은 알림센터만 씀 (티켓 범위)
+/// - 안드로이드가 기본. 웹(크롬)은 수신 확인용 번외 (알림을 눌러 주문 화면으로 가는 건 안드로이드만)
 /// - Firebase 값은 dart_defines.json 의 FIREBASE_* 로 넘김. 없으면 푸시만 꺼지고 앱은 그대로
 /// - 로그인하면 기기 토큰을 서버에 등록, 로그아웃 전에 해제 (로그아웃한 기기로는 알림이 안 가게)
 class PushService {
@@ -21,20 +21,28 @@ class PushService {
   static const _senderId = String.fromEnvironment('FIREBASE_SENDER_ID');
   static const _projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
 
+  // 웹은 Firebase 에 따로 등록한 웹 앱 값 + 웹 푸시 인증서(VAPID) 키를 씀
+  static const _webApiKey = String.fromEnvironment('FIREBASE_WEB_API_KEY');
+  static const _webAppId = String.fromEnvironment('FIREBASE_WEB_APP_ID');
+  static const _vapidKey = String.fromEnvironment('FIREBASE_VAPID_KEY');
+
   bool _ready = false;
   String? _token;
   StreamSubscription<String>? _tokenRefresh;
 
-  bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android && _apiKey.isNotEmpty;
+  bool get _supported {
+    if (kIsWeb) return _webApiKey.isNotEmpty && _vapidKey.isNotEmpty;
+    return defaultTargetPlatform == TargetPlatform.android && _apiKey.isNotEmpty;
+  }
 
   /// 앱 시작 때 한 번: Firebase 연결
   Future<void> init() async {
     if (!_supported) return;
     try {
       await Firebase.initializeApp(
-        options: const FirebaseOptions(
-          apiKey: _apiKey,
-          appId: _appId,
+        options: FirebaseOptions(
+          apiKey: kIsWeb ? _webApiKey : _apiKey,
+          appId: kIsWeb ? _webAppId : _appId,
           messagingSenderId: _senderId,
           projectId: _projectId,
         ),
@@ -51,7 +59,7 @@ class PushService {
     try {
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission();
-      final token = await messaging.getToken();
+      final token = await messaging.getToken(vapidKey: kIsWeb ? _vapidKey : null);
       if (token == null) return;
       _token = token;
       await api.registerDevice(token);
