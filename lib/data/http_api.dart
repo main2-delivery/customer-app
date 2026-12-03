@@ -654,7 +654,7 @@ class HttpDdipApi implements DdipApi {
   // ---------------------------------------------------------------------------
 
   @override
-  Future<Order> createOrder({
+  Future<CheckoutResult> createOrder({
     required String orderKey,
     required Store store,
     required List<CartItem> items,
@@ -675,14 +675,38 @@ class HttpDdipApi implements DdipApi {
       'requestNote': note.isEmpty ? null : note,
       'paymentMethod': paymentMethod,
     }) as Map<String, dynamic>;
-    return getOrder(_int(json['orderId']));
+    final orderId = _int(json['orderId']);
+    // 결제대기면 토스 결제창으로. 같은 orderKey로 다시 눌렀는데 이미 결제된 주문이면 바로 추적 화면으로
+    final needsPayment = json['status'] == 'PAYMENT_PENDING' && json['pgOrderId'] != null;
+    return CheckoutResult(
+      orderId: orderId,
+      needsPayment: needsPayment,
+      pgOrderId: json['pgOrderId'] as String?,
+      orderName: json['orderName'] as String?,
+      amount: (json['amount'] as num?)?.toInt(),
+      order: needsPayment ? null : await getOrder(orderId),
+    );
   }
+
+  @override
+  Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async {
+    final json = await _send('POST', '/api/customer/payments/confirm', body: {
+      'paymentKey': paymentKey,
+      'orderId': pgOrderId,
+      'amount': amount,
+    }) as Map<String, dynamic>;
+    return _int(json['orderId']);
+  }
+
+  // 결제 안 끝난 주문은 고객 주문 내역에 안 보여 줌 (결제대기·결제 시간 초과)
+  static const _hiddenOrderStatuses = {'PAYMENT_PENDING', 'PAYMENT_EXPIRED'};
 
   @override
   Future<List<Order>> getOrders() async {
     final data = await _send('GET', '/api/customer/orders', query: {'page': '0', 'size': '50'}) as Map<String, dynamic>;
     return [
-      for (final json in (data['orders'] as List<dynamic>).cast<Map<String, dynamic>>()) _orderFromSummary(json),
+      for (final json in (data['orders'] as List<dynamic>).cast<Map<String, dynamic>>())
+        if (!_hiddenOrderStatuses.contains(json['status'])) _orderFromSummary(json),
     ];
   }
 

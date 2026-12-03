@@ -77,7 +77,8 @@ abstract class DdipApi {
   Future<void> clearCart();
 
   // 주문
-  Future<Order> createOrder({
+  /// 주문 생성 = 결제 준비. 실제 서버는 결제대기 주문과 토스 결제창 값을 돌려줌 (DUDU-71)
+  Future<CheckoutResult> createOrder({
     required String orderKey,
     required Store store,
     required List<CartItem> items,
@@ -89,6 +90,9 @@ abstract class DdipApi {
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
   Future<Order> cancelOrder(int orderId);
+
+  /// 토스 결제창에서 돌아온 값으로 결제 승인 → 주문 번호 (금액은 서버가 저장값과 비교)
+  Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount});
 
   /// 주문 추적 지도 좌표 (가게·배달지). 좌표가 없으면 null → 화면은 가짜 지도
   Future<TrackingPoints?> getTrackingPoints(int orderId);
@@ -300,7 +304,7 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
-  Future<Order> createOrder({
+  Future<CheckoutResult> createOrder({
     required String orderKey,
     required Store store,
     required List<CartItem> items,
@@ -313,7 +317,7 @@ class MockDdipApi implements DdipApi {
 
     // 같은 orderKey로 다시 오면 기존 주문 반환 (DUDU-33 멱등성)
     for (final o in _orders) {
-      if (o.orderKey == orderKey) return o;
+      if (o.orderKey == orderKey) return CheckoutResult(orderId: o.orderId, needsPayment: false, order: o);
     }
 
     // 서버가 다시 계산하는 금액 (앱이 보낸 금액은 믿지 않음)
@@ -365,8 +369,13 @@ class MockDdipApi implements DdipApi {
     _orders.insert(0, order);
     _cartQuantities.clear(); // 서버도 주문이 저장되면 장바구니를 비움
     _cartStoreId = null;
-    return order;
+    // 목 모드는 결제창 없이 바로 접수 대기
+    return CheckoutResult(orderId: order.orderId, needsPayment: false, order: order);
   }
+
+  @override
+  Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async =>
+      throw ApiException('목 모드에서는 결제창을 쓰지 않아요.');
 
   @override
   Future<List<Order>> getOrders() async {

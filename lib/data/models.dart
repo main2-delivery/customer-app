@@ -244,6 +244,26 @@ enum OrderStatus {
 
 const orderSteps = ['접수 대기', '조리 중', '조리 완료', '배달 중', '도착'];
 
+/// 주문 생성(= 결제 준비) 결과 (DUDU-71)
+/// 서버가 결제대기(PAYMENT_PENDING)로 만들면 토스 결제창에 넘길 값이 같이 옴
+class CheckoutResult {
+  const CheckoutResult({
+    required this.orderId,
+    required this.needsPayment,
+    this.pgOrderId,
+    this.orderName,
+    this.amount,
+    this.order,
+  });
+
+  final int orderId;
+  final bool needsPayment; // 결제창을 거쳐야 하는지 (서버 status == PAYMENT_PENDING)
+  final String? pgOrderId; // 토스 orderId (서버가 만든 결제용 주문번호)
+  final String? orderName; // 결제창에 보일 상품명
+  final int? amount; // 서버가 고정한 결제 금액 (앱은 바꾸지 않고 그대로 넘김)
+  final Order? order; // 목 모드: 결제 없이 바로 만들어진 주문
+}
+
 /// 주문 추적 지도에 찍을 좌표 (GET /api/customer/orders/{id}/tracking)
 class TrackingPoints {
   const TrackingPoints({
