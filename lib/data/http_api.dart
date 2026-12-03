@@ -707,6 +707,34 @@ class HttpDdipApi implements DdipApi {
     return TrackingPoints(storeLat: storeLat, storeLng: storeLng, destLat: destLat, destLng: destLng);
   }
 
+  @override
+  Future<PaymentDetail?> getPayment(int orderId) async {
+    final Map<String, dynamic> json;
+    try {
+      json = await _send('GET', '/api/customer/orders/$orderId/payment') as Map<String, dynamic>;
+    } on ApiException catch (e) {
+      if (e.code == 'PAYMENT_NOT_FOUND') return null; // 결제 기능 전에 만든 옛날 주문
+      rethrow;
+    }
+    final refunds = (json['refunds'] as List<dynamic>? ?? const [])
+        .map((r) => r as Map<String, dynamic>)
+        .map((r) => RefundRecord(
+              amount: _int(r['amount']),
+              reason: _str(r['reason']),
+              status: _str(r['status']),
+              canceledAt: DateTime.tryParse(_str(r['canceledAt'])),
+            ))
+        .toList();
+    return PaymentDetail(
+      paymentStatus: _str(json['paymentStatus']),
+      amount: _int(json['amount']),
+      refundedAmount: _int(json['refundedAmount']),
+      refundInProgress: json['refundInProgress'] == true,
+      method: json['method'] as String?,
+      refunds: refunds,
+    );
+  }
+
   // 좌표는 BigDecimal이라 숫자 또는 문자열로 올 수 있음
   static double? _coord(Object? value) => switch (value) {
         num n => n.toDouble(),

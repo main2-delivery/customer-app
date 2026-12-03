@@ -279,6 +279,45 @@ class TrackingPoints {
   final double destLng;
 }
 
+/// 주문의 결제·환불 내역 (GET /api/customer/orders/{id}/payment, DUDU-103)
+class PaymentDetail {
+  const PaymentDetail({
+    required this.paymentStatus,
+    required this.amount,
+    required this.refundedAmount,
+    required this.refundInProgress,
+    required this.method,
+    required this.refunds,
+  });
+
+  final String paymentStatus; // DONE, CANCELED, EXPIRED ...
+  final int amount; // 결제 금액
+  final int refundedAmount; // 실제로 환불이 끝난 금액
+  final bool refundInProgress; // 환불 처리 중 (토스 응답 대기·자동 재시도 대기)
+  final String? method; // 카드, 계좌이체 ...
+  final List<RefundRecord> refunds;
+
+  /// 돈이 나간 적 있는 결제인지 (승인 전·만료 결제는 환불할 게 없음)
+  bool get wasPaid => paymentStatus == 'DONE' || paymentStatus == 'PARTIAL_CANCELED' || paymentStatus == 'CANCELED';
+
+  bool get fullyRefunded => wasPaid && refundedAmount >= amount;
+
+  /// 마지막으로 환불이 끝난 시각
+  DateTime? get refundedAt {
+    final done = refunds.where((r) => r.status == 'DONE' && r.canceledAt != null).toList();
+    return done.isEmpty ? null : done.last.canceledAt;
+  }
+}
+
+class RefundRecord {
+  const RefundRecord({required this.amount, required this.reason, required this.status, this.canceledAt});
+
+  final int amount;
+  final String reason;
+  final String status; // REQUESTED, DONE, FAILED
+  final DateTime? canceledAt;
+}
+
 class OrderItem {
   const OrderItem({required this.menuId, required this.menuName, required this.unitPrice, required this.quantity});
 

@@ -97,6 +97,9 @@ abstract class DdipApi {
   /// 주문 추적 지도 좌표 (가게·배달지). 좌표가 없으면 null → 화면은 가짜 지도
   Future<TrackingPoints?> getTrackingPoints(int orderId);
 
+  /// 주문의 결제·환불 내역. 결제 기록이 없는 옛날 주문이면 null
+  Future<PaymentDetail?> getPayment(int orderId);
+
   /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
   Stream<OrderStatusEvent> watchOrder(int orderId);
 
@@ -391,6 +394,25 @@ class MockDdipApi implements DdipApi {
 
   @override
   Future<TrackingPoints?> getTrackingPoints(int orderId) async => null; // 목: 가짜 지도로 보여 줌
+
+  @override
+  Future<PaymentDetail?> getPayment(int orderId) async {
+    await _delay(150);
+    final index = _orders.indexWhere((o) => o.orderId == orderId);
+    if (index < 0) return null;
+    final order = _orders[index];
+    final refunded = order.status.isCanceledLike; // 목: 취소·거절되면 바로 환불 완료
+    return PaymentDetail(
+      paymentStatus: refunded ? 'CANCELED' : 'DONE',
+      amount: order.totalPrice,
+      refundedAmount: refunded ? order.totalPrice : 0,
+      refundInProgress: false,
+      method: order.paymentLabel,
+      refunds: refunded
+          ? [RefundRecord(amount: order.totalPrice, reason: '고객 취소', status: 'DONE', canceledAt: DateTime.now())]
+          : const [],
+    );
+  }
 
   @override
   Future<Order> getOrder(int orderId) async {
