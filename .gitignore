@@ -49,3 +49,6 @@ app.*.map.json
 
 # 카카오 지도 키 (실행할 때 --dart-define-from-file 로 넘김, 깃에 올리지 않음)
 dart_defines.json
+
+# Firebase 안드로이드 설정 (값은 dart_defines.json 으로 넘김, 깃에 올리지 않음)
+android/app/google-services.json

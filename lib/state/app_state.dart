@@ -5,12 +5,16 @@ import 'package:flutter/foundation.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import 'cart_controller.dart';
+import 'push_service.dart';
 
 /// 로그인 사용자, 카테고리, 주소, 찜, 주문, 리뷰 상태
 class AppState extends ChangeNotifier {
-  AppState(this.api, {this.cart});
+  AppState(this.api, {this.cart, this.push});
 
   final DdipApi api;
+
+  /// 푸시 알림 기기 등록·해제 (DUDU-93). 웹·목에서는 아무것도 안 함
+  final PushService? push;
 
   /// 로그인·로그아웃 때 서버 장바구니를 다시 읽거나 화면에서 비우려고 연결
   final CartController? cart;
@@ -43,6 +47,7 @@ class AppState extends ChangeNotifier {
   Future<void> login(String loginId, String password) async {
     user = await api.login(loginId, password);
     await refreshAll();
+    push?.register(); // 기다리지 않음 (권한 창·서버 등록이 늦어도 로그인은 바로 진행)
   }
 
   /// 앱 시작 시: 쿠키가 남아 있으면 그대로 로그인 상태로 (새로고침해도 로그인 유지)
@@ -52,6 +57,7 @@ class AppState extends ChangeNotifier {
       if (me == null) return false;
       user = me;
       await refreshAll();
+      push?.register();
       return true;
     } on ApiException {
       return false; // 서버에 못 닿으면 로그인 화면으로
@@ -69,8 +75,10 @@ class AppState extends ChangeNotifier {
     await api.signUp(loginId: loginId, password: password, name: name, nickname: nickname, phone: phone);
   }
 
-  /// 사용자가 누른 로그아웃: 서버 쿠키·리프레시 폐기 + 화면 상태 비움
-  void logout() {
+  /// 사용자가 누른 로그아웃: 이 기기 푸시 해제 → 서버 쿠키·리프레시 폐기 + 화면 상태 비움
+  /// (푸시 해제는 로그인 쿠키가 필요해서 로그아웃보다 먼저)
+  Future<void> logout() async {
+    await push?.unregister();
     api.logout();
     clearSession();
   }

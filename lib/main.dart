@@ -8,9 +8,11 @@ import 'data/http_api.dart';
 import 'data/map_config.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/start_screen.dart';
+import 'screens/order/order_tracking_screen.dart';
 import 'state/app_scope.dart';
 import 'state/app_state.dart';
 import 'state/cart_controller.dart';
+import 'state/push_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +34,12 @@ Future<void> main() async {
   // 기본은 실제 서버. 서버 없이 화면만 볼 때: flutter run -d chrome --dart-define=USE_MOCK=true
   final DdipApi api = ApiConfig.useMock ? MockDdipApi() : HttpDdipApi();
   final cart = CartController(api);
-  final app = AppState(api, cart: cart);
+
+  // 푸시 알림 (안드로이드만, Firebase 값이 없으면 꺼짐)
+  final push = PushService(api);
+  await push.init();
+
+  final app = AppState(api, cart: cart, push: push);
 
   // 재발급까지 실패하면(로그인 만료) 로그인 화면으로
   api.onUnauthorized = () {
@@ -52,10 +59,35 @@ Future<void> main() async {
       child: const DdipApp(),
     ),
   );
+
+  // 푸시를 누르면 그 주문 추적 화면으로 / 앱을 보고 있을 때 온 푸시는 화면 아래에 띄움
+  push.listen(
+    onOpen: _openTracking,
+    onForeground: (title, body, orderId) {
+      appMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text('$title\n$body'),
+          duration: const Duration(seconds: 4),
+          action: orderId == null
+              ? null
+              : SnackBarAction(label: '보기', onPressed: () => _openTracking(orderId)),
+        ),
+      );
+    },
+  );
+}
+
+void _openTracking(int orderId) {
+  appNavigatorKey.currentState?.push(
+    MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: orderId)),
+  );
 }
 
 /// 화면 밖(로그인 만료 처리)에서 화면을 바꾸기 위한 키
 final appNavigatorKey = GlobalKey<NavigatorState>();
+
+/// 화면 밖(앱을 보고 있을 때 온 푸시)에서 아래 알림 띄우기용 키
+final appMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 class DdipApp extends StatelessWidget {
   const DdipApp({super.key});
@@ -65,6 +97,7 @@ class DdipApp extends StatelessWidget {
     return MaterialApp(
       title: '띱',
       navigatorKey: appNavigatorKey,
+      scaffoldMessengerKey: appMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       // 웹(크롬)에서 볼 때도 휴대폰 폭으로 보이게

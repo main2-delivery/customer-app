@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
 import '../main_shell.dart';
+import '../notification/notification_screen.dart';
 import '../store/store_card.dart';
 
 /// USR-03_홈
@@ -29,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Object? _error;
   int _generation = 0; // 정렬을 바꾸면 이전 요청 결과는 버리기 위한 번호
   bool _started = false;
+  int _unread = 0; // 안 읽은 알림 개수 (종 아이콘 숫자)
 
   @override
   void didChangeDependencies() {
@@ -36,7 +38,22 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_started) {
       _started = true;
       _reload();
+      _loadUnread();
     }
+  }
+
+  // 안 읽은 알림 개수만 받음 (실패하면 숫자만 안 보임)
+  Future<void> _loadUnread() async {
+    try {
+      final result = await AppScope.of(context).api.getNotifications(size: 1);
+      if (mounted) setState(() => _unread = result.unreadCount);
+    } catch (_) {}
+  }
+
+  // 알림센터를 닫고 돌아오면 숫자 다시 받음
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationScreen()));
+    _loadUnread();
   }
 
   void _reload() {
@@ -89,30 +106,37 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           children: [
-            // 주소 선택
-            ListenableBuilder(
-              listenable: app,
-              builder: (context, _) {
-                final address = app.defaultAddress;
-                return InkWell(
-                  onTap: () => showAddressSheet(context),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            address == null ? '배달 주소를 설정해주세요' : '${address.label}  ·  ${_short(address.address)}',
-                            style: AppText.subtitle,
-                            overflow: TextOverflow.ellipsis,
+            // 주소 선택 + 알림 종
+            Row(
+              children: [
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: app,
+                    builder: (context, _) {
+                      final address = app.defaultAddress;
+                      return InkWell(
+                        onTap: () => showAddressSheet(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  address == null ? '배달 주소를 설정해주세요' : '${address.label}  ·  ${_short(address.address)}',
+                                  style: AppText.subtitle,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const Icon(Icons.keyboard_arrow_down, size: 22),
+                            ],
                           ),
                         ),
-                        const Icon(Icons.keyboard_arrow_down, size: 22),
-                      ],
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
+                ),
+                _NotificationBell(count: _unread, onTap: _openNotifications),
+              ],
             ),
             const SizedBox(height: 12),
             // 검색창 → 검색 탭으로
@@ -279,6 +303,47 @@ class _CategoryIcon extends StatelessWidget {
       height: 60,
       fit: BoxFit.contain,
       errorBuilder: (context, error, stack) => fallback,
+    );
+  }
+}
+
+// 오른쪽 위 알림 종 (안 읽은 알림이 있으면 숫자)
+class _NotificationBell extends StatelessWidget {
+  const _NotificationBell({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      tooltip: '알림',
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Icon(Icons.notifications_none, size: 26, color: AppColors.textPrimary),
+          if (count > 0)
+            Positioned(
+              right: -4,
+              top: -4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
