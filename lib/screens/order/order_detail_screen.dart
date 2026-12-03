@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../review/review_write_screen.dart';
 import 'order_tracking_screen.dart';
+import 'refund_status_card.dart';
 
 /// USR-08_주문상세
 class OrderDetailScreen extends StatelessWidget {
@@ -102,14 +103,14 @@ class OrderDetailScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     AmountRow(label: '주문 금액', value: won(order.menuAmount)),
                     AmountRow(label: '배달비', value: won(order.deliveryFee)),
-                    AmountRow(
-                      label: status.isCanceledLike ? '환불 금액' : '총 결제 금액',
-                      value: won(order.totalPrice),
-                      emphasize: true,
-                    ),
+                    AmountRow(label: '총 결제 금액', value: won(order.totalPrice), emphasize: true),
                   ],
                 ),
               ),
+              if (status.isCanceledLike) ...[
+                const SizedBox(height: 14),
+                RefundStatusCard(order: order), // 취소·거절 주문은 실제 환불 상태 (DUDU-103)
+              ],
             ],
           ),
           bottomNavigationBar: _bottom(context, order),

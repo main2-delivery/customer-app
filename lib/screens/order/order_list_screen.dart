@@ -101,7 +101,15 @@ class _OrderCard extends StatelessWidget {
 
   Widget _action(BuildContext context) {
     final status = order.status;
-    if (status.isCanceledLike) return const _Pill(label: '환불 완료');
+    if (status.isCanceledLike) {
+      // 환불 여부는 상세에서 서버 기준으로 확인 (목록엔 결제 정보가 없어서 "환불 완료"라고 단정하지 않음)
+      return _Pill(
+        label: '환불 내역 보기',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.orderId)),
+        ),
+      );
+    }
     if (status != OrderStatus.delivered) return const _Pill(label: '주문 현황 보기', primary: true);
     if (order.reviewed) return const _Pill(label: '리뷰 작성 완료');
     return _Pill(
