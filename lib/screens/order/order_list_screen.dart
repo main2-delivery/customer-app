@@ -111,7 +111,7 @@ class _OrderCard extends StatelessWidget {
       );
     }
     if (status != OrderStatus.delivered) return const _Pill(label: '주문 현황 보기', primary: true);
-    if (order.reviewed) return const _Pill(label: '리뷰 작성 완료');
+    if (AppScope.of(context).app.hasReview(order)) return const _Pill(label: '리뷰 작성 완료');
     return _Pill(
       label: '리뷰 쓰기',
       primary: true,

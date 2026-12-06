@@ -11,17 +11,13 @@ import 'models.dart';
 
 /// 실제 백엔드(customer-server)와 통신하는 API
 ///
-/// 서버에 아직 없는 기능(내 리뷰 목록·리뷰 작성 연결 전)은 목(MockDdipApi)으로 대신한다.
 /// 사용자는 로그인 쿠키로 정해진다 (DUDU-13·32, docs/auth.md).
 /// - 웹: 브라우저가 쿠키를 저장·전송 (fetch credentials: include)
 /// - 앱: client_io.dart의 쿠키 보관함이 저장·전송
 /// - 액세스 토큰이 만료되면 /auth/refresh로 한 번 재발급하고 원래 요청을 다시 보냄
 class HttpDdipApi implements DdipApi {
-  HttpDdipApi({MockDdipApi? fallback, http.Client? client})
-      : _fallback = fallback ?? MockDdipApi(),
-        _client = client ?? createHttpClient();
+  HttpDdipApi({http.Client? client}) : _client = client ?? createHttpClient();
 
-  final MockDdipApi _fallback;
   final http.Client _client;
 
   @override
@@ -224,7 +220,7 @@ class HttpDdipApi implements DdipApi {
   }
 
   // ---------------------------------------------------------------------------
-  // 서버에 아직 없는 기능 → 목으로 대신
+  // 리뷰 · 주소 검색
   // ---------------------------------------------------------------------------
 
   @override
@@ -291,12 +287,61 @@ class HttpDdipApi implements DdipApi {
     );
   }
 
+  // 내가 쓴 리뷰: 최신순 50개. orderId로 "이 주문은 리뷰 작성 완료"를 판단함 (DUDU-82)
   @override
-  Future<List<Review>> getMyReviews() => _fallback.getMyReviews();
+  Future<List<Review>> getMyReviews() async {
+    final data = await _send('GET', '/api/customer/reviews/me', query: {'page': '0', 'size': '50'}) as List<dynamic>;
+    return [
+      for (final r in data.cast<Map<String, dynamic>>())
+        Review(
+          reviewId: _int(r['reviewId']),
+          storeId: _int(r['storeId']),
+          storeName: _str(r['storeName']),
+          nickname: '',
+          rating: _double(r['rating']),
+          body: _str(r['body']),
+          menuSummary: '', // 서버 응답에 주문 메뉴가 없음
+          createdAt: _date(r['createdAt']) ?? DateTime.now(),
+          orderId: r['orderId'] == null ? null : _int(r['orderId']),
+          reply: r['reply'] as String?,
+        ),
+    ];
+  }
 
+  // 리뷰 작성: 배달 완료·내 주문·주문당 1개는 서버가 검사 (DUDU-28)
   @override
-  Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname}) =>
-      _fallback.writeReview(order: order, rating: rating, body: body, nickname: nickname);
+  Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname}) async {
+    final r = await _send('POST', '/api/customer/orders/${order.orderId}/review', body: {
+      'rating': rating,
+      'body': body,
+    }) as Map<String, dynamic>;
+    return Review(
+      reviewId: _int(r['reviewId']),
+      storeId: order.storeId,
+      storeName: order.storeName,
+      nickname: _str(r['nickname']),
+      rating: _double(r['rating']),
+      body: _str(r['body']),
+      menuSummary: order.itemSummary,
+      createdAt: _date(r['createdAt']) ?? DateTime.now(),
+      orderId: order.orderId,
+    );
+  }
+
+  // 내 리뷰 수정 (별점·본문만)
+  @override
+  Future<void> updateReview({required int reviewId, required int rating, required String body}) async {
+    await _send('PUT', '/api/customer/reviews/$reviewId', body: {
+      'rating': rating,
+      'body': body,
+    });
+  }
+
+  // 내 리뷰 삭제
+  @override
+  Future<void> deleteReview(int reviewId) async {
+    await _send('DELETE', '/api/customer/reviews/$reviewId');
+  }
 
   // ---------------------------------------------------------------------------
   // 가게·메뉴 (DUDU-20, 45)

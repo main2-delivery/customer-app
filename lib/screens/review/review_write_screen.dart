@@ -3,15 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import 'my_reviews_screen.dart';
 
 /// USR-10_리뷰작성 (별점 미선택 / 입력 완료) → USR-10_리뷰등록_완료토스트
+/// order를 넘기면 새로 쓰기, review를 넘기면 내 리뷰 수정 (DUDU-82)
 class ReviewWriteScreen extends StatefulWidget {
-  const ReviewWriteScreen({super.key, required this.order});
+  const ReviewWriteScreen({super.key, this.order, this.review});
 
-  final Order order;
+  final Order? order;
+  final Review? review;
 
   @override
   State<ReviewWriteScreen> createState() => _ReviewWriteScreenState();
@@ -21,9 +24,12 @@ class _ReviewWriteScreenState extends State<ReviewWriteScreen> {
   static const _maxLength = 500;
   static const _ratingTexts = ['', '별로였어요', '아쉬웠어요', '괜찮았어요', '맛있었어요', '정말 맛있어요!'];
 
-  final _body = TextEditingController();
-  int _rating = 0;
+  // 수정이면 기존 별점·본문을 채워서 시작
+  late final _body = TextEditingController(text: widget.review?.body ?? '');
+  late int _rating = widget.review?.rating.round() ?? 0;
   bool _saving = false;
+
+  bool get _editing => widget.review != null;
 
   @override
   void dispose() {
@@ -33,8 +39,27 @@ class _ReviewWriteScreenState extends State<ReviewWriteScreen> {
 
   Future<void> _submit() async {
     setState(() => _saving = true);
-    await AppScope.of(context).app.writeReview(order: widget.order, rating: _rating, body: _body.text.trim());
+    final app = AppScope.of(context).app;
+    final review = widget.review;
+    try {
+      if (review != null) {
+        await app.updateReview(reviewId: review.reviewId, rating: _rating, body: _body.text.trim());
+      } else {
+        await app.writeReview(order: widget.order!, rating: _rating, body: _body.text.trim());
+      }
+    } on ApiException catch (e) {
+      // 이미 쓴 주문(409)·배달 완료 전(400) 등 서버 메시지를 그대로 보여 줌
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showToast(context, e.message);
+      return;
+    }
     if (!mounted) return;
+    if (review != null) {
+      showToast(context, '리뷰를 수정했어요.');
+      Navigator.of(context).pop();
+      return;
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const MyReviewsScreen(showRegisteredToast: true)),
     );
@@ -43,8 +68,13 @@ class _ReviewWriteScreenState extends State<ReviewWriteScreen> {
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
+    final review = widget.review;
+    final storeName = order?.storeName ?? review?.storeName ?? '';
+    final subText = order != null
+        ? '${order.itemSummary}  ·  ${dateDot(order.createdAt)}'
+        : '${dateDot(review!.createdAt)} 작성';
     return Scaffold(
-      appBar: const SubAppBar(title: '리뷰 쓰기'),
+      appBar: SubAppBar(title: _editing ? '리뷰 수정' : '리뷰 쓰기'),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         children: [
@@ -52,9 +82,9 @@ class _ReviewWriteScreenState extends State<ReviewWriteScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(order.storeName, style: AppText.subtitle),
+                Text(storeName, style: AppText.subtitle),
                 const SizedBox(height: 6),
-                Text('${order.itemSummary}  ·  ${dateDot(order.createdAt)}', style: AppText.small),
+                Text(subText, style: AppText.small),
               ],
             ),
           ),
@@ -86,7 +116,11 @@ class _ReviewWriteScreenState extends State<ReviewWriteScreen> {
         ],
       ),
       bottomNavigationBar: BottomCta(
-        child: PrimaryButton(label: '리뷰 등록', loading: _saving, onPressed: _rating == 0 ? null : _submit),
+        child: PrimaryButton(
+          label: _editing ? '수정 완료' : '리뷰 등록',
+          loading: _saving,
+          onPressed: _rating == 0 ? null : _submit,
+        ),
       ),
     );
   }
