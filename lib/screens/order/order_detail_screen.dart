@@ -121,10 +121,11 @@ class OrderDetailScreen extends StatelessWidget {
 
   Widget? _bottom(BuildContext context, Order order) {
     if (order.status == OrderStatus.delivered) {
+      final reviewed = AppScope.of(context).app.hasReview(order);
       return BottomCta(
         child: PrimaryButton(
-          label: order.reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
-          onPressed: order.reviewed
+          label: reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
+          onPressed: reviewed
               ? null
               : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReviewWriteScreen(order: order))),
         ),

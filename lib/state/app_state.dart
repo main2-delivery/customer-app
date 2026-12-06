@@ -351,11 +351,33 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---------- 리뷰 ----------
+  // ---------- 리뷰 (DUDU-28·82) ----------
+  /// 이 주문에 리뷰를 썼는지 (서버 주문 응답에는 없어서 내 리뷰 목록의 orderId로 확인)
+  bool hasReview(Order order) => order.reviewed || myReviews.any((r) => r.orderId == order.orderId);
+
   Future<void> writeReview({required Order order, required int rating, required String body}) async {
     await api.writeReview(order: order, rating: rating, body: body, nickname: user?.nickname ?? '띱러버');
     myReviews = await api.getMyReviews();
-    _replaceOrder(order.copyWith(reviewed: true));
+    notifyListeners();
+  }
+
+  Future<void> updateReview({required int reviewId, required int rating, required String body}) async {
+    await api.updateReview(reviewId: reviewId, rating: rating, body: body);
+    myReviews = await api.getMyReviews();
+    notifyListeners();
+  }
+
+  /// 삭제하면 그 주문은 다시 리뷰를 쓸 수 있음
+  Future<void> deleteReview(Review review) async {
+    await api.deleteReview(review.reviewId);
+    myReviews = await api.getMyReviews();
+    final orderId = review.orderId;
+    final order = orderId == null ? null : orderById(orderId);
+    if (order != null) {
+      _replaceOrder(order.copyWith(reviewed: false));
+    } else {
+      notifyListeners();
+    }
   }
 
   @override

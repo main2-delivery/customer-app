@@ -477,8 +477,8 @@ class _TrackingSheet extends StatelessWidget {
               children: [
                 Expanded(
                   child: PrimaryButton(
-                    label: order.reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
-                    onPressed: order.reviewed
+                    label: AppScope.of(context).app.hasReview(order) ? '리뷰 작성 완료' : '리뷰 쓰기',
+                    onPressed: AppScope.of(context).app.hasReview(order)
                         ? null
                         : () => Navigator.of(context).push(
                               MaterialPageRoute(builder: (_) => ReviewWriteScreen(order: order)),

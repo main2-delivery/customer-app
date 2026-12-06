@@ -108,9 +108,11 @@ abstract class DdipApi {
   Future<void> addFavorite(int storeId);
   Future<void> removeFavorite(int storeId);
 
-  // 리뷰
+  // 리뷰 (DUDU-28·82)
   Future<List<Review>> getMyReviews();
   Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname});
+  Future<void> updateReview({required int reviewId, required int rating, required String body});
+  Future<void> deleteReview(int reviewId);
 
   // 알림센터 (DUDU-93)
   Future<NotificationPage> getNotifications({int page = 0, int size = 20});
@@ -630,6 +632,32 @@ class MockDdipApi implements DdipApi {
     final index = _orders.indexWhere((o) => o.orderId == order.orderId);
     if (index >= 0) _orders[index] = _orders[index].copyWith(reviewed: true);
     return review;
+  }
+
+  @override
+  Future<void> updateReview({required int reviewId, required int rating, required String body}) async {
+    await _delay();
+    final index = _myReviews.indexWhere((r) => r.reviewId == reviewId);
+    if (index < 0) return;
+    final old = _myReviews[index];
+    _myReviews[index] = Review(
+      reviewId: old.reviewId,
+      storeId: old.storeId,
+      storeName: old.storeName,
+      nickname: old.nickname,
+      rating: rating.toDouble(),
+      body: body,
+      menuSummary: old.menuSummary,
+      createdAt: old.createdAt,
+      orderId: old.orderId,
+      reply: old.reply,
+    );
+  }
+
+  @override
+  Future<void> deleteReview(int reviewId) async {
+    await _delay();
+    _myReviews.removeWhere((r) => r.reviewId == reviewId);
   }
 
   // 알림센터: 목 주문 첫 번째 기준으로 알림 두 개
