@@ -4,7 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>띱 결제</title>
-  <!-- 토스페이먼츠 결제위젯 SDK v2 (DUDU-71) -->
+  <!-- 토스페이먼츠 SDK v2 (DUDU-71, DUDU-103)
+       - 결제위젯 연동 키(test_gck_)면 결제위젯: 결제수단을 이 페이지 안에 그림
+       - API 개별 연동 키(test_ck_)면 결제창: 결제하기를 누르면 토스 결제창이 뜸
+         (개인 가입 상점은 결제위젯 키가 문서용 공용 키뿐이라 결제 조회·웹훅이 안 됨 → 내 상점 키인 API 개별 연동 키 사용) -->
   <script src="https://js.tosspayments.com/v2/standard"></script>
   <style>
     * { box-sizing: border-box; }
@@ -20,6 +23,11 @@
     #pay:disabled { background: #FFC3AB; cursor: default; }
     #back { background: #F2F4F6; color: #4E5968; margin-top: 8px; }
     #error { color: #F04452; font-size: 14px; margin-top: 12px; white-space: pre-line; }
+    .methods { display: none; gap: 8px; margin-top: 12px; }
+    .methods label { flex: 1; border: 1px solid #E5E8EB; border-radius: 12px; padding: 14px 8px; text-align: center; font-size: 14px; cursor: pointer; }
+    .methods input { display: none; }
+    .methods input:checked + span { color: #FF6B35; font-weight: 700; }
+    .methods label:has(input:checked) { border-color: #FF6B35; background: #FFF4EE; }
   </style>
 </head>
 <body>
@@ -30,9 +38,14 @@
       <div class="amount" id="amount"></div>
     </div>
     <p class="notice">테스트 결제예요. 실제로 돈이 나가지 않아요.</p>
-    <!-- 결제수단·약관은 토스 결제위젯이 그림 -->
+    <!-- 결제위젯: 결제수단·약관은 토스 결제위젯이 그림 -->
     <div id="payment-method"></div>
     <div id="agreement"></div>
+    <!-- 결제창: 결제수단만 고르고 나머지는 토스 결제창에서 -->
+    <div class="methods" id="methods">
+      <label><input type="radio" name="method" value="CARD" checked><span>카드·간편결제</span></label>
+      <label><input type="radio" name="method" value="TRANSFER"><span>계좌이체</span></label>
+    </div>
     <button id="pay" disabled>결제하기</button>
     <button id="back">주문 그만두고 돌아가기</button>
     <p id="error"></p>
@@ -65,9 +78,37 @@
       document.getElementById('amount').textContent = amount.toLocaleString('ko-KR') + '원';
       payBtn.textContent = amount.toLocaleString('ko-KR') + '원 결제하기';
 
+      // 키 종류로 결제 방식 결정 (gck = 결제위젯, ck = 결제창)
+      const useWidget = clientKey.includes('_gck_');
+
       try {
         const tossPayments = TossPayments(clientKey);
-        // 비회원 결제 (고객별 결제수단 저장은 안 씀)
+
+        if (!useWidget) {
+          // 결제창: 비회원 결제. 인증이 끝나면 successUrl / failUrl로 이동 (승인은 서버가 함)
+          document.getElementById('methods').style.display = 'flex';
+          const payment = tossPayments.payment({ customerKey: TossPayments.ANONYMOUS });
+          payBtn.disabled = false;
+          payBtn.onclick = async () => {
+            payBtn.disabled = true;
+            errorEl.textContent = '';
+            const method = document.querySelector('input[name="method"]:checked').value;
+            try {
+              await payment.requestPayment({
+                method,
+                amount: { currency: 'KRW', value: amount },
+                orderId, orderName, successUrl, failUrl,
+              });
+            } catch (e) {
+              // 결제창을 닫는 등 이동 전에 끝난 경우
+              errorEl.textContent = e && e.message ? e.message : '결제를 진행하지 못했어요.';
+              payBtn.disabled = false;
+            }
+          };
+          return;
+        }
+
+        // 결제위젯: 비회원 결제 (고객별 결제수단 저장은 안 씀)
         const widgets = tossPayments.widgets({ customerKey: TossPayments.ANONYMOUS });
         await widgets.setAmount({ currency: 'KRW', value: amount });
         await Promise.all([

@@ -5,9 +5,9 @@ import 'payment_launcher.dart';
 
 /// 토스페이먼츠 결제위젯 설정 (DUDU-71)
 ///
-/// 클라이언트 키(test_gck_...)는 깃에 올리지 않고 dart_defines.json에 넣어 실행할 때 넘김
-///   {"TOSS_CLIENT_KEY": "test_gck_..."}
-/// 서버의 시크릿 키(test_gsk_...)와 같은 "결제위젯 연동 키" 쌍이어야 함
+/// 클라이언트 키(test_ck_... 또는 test_gck_...)는 깃에 올리지 않고 dart_defines.json에 넣어 실행할 때 넘김
+///   {"TOSS_CLIENT_KEY": "test_ck_..."}
+/// 서버의 시크릿 키와 같은 쌍이어야 함: API 개별 연동 키(test_ck_ + test_sk_, 결제창) 또는 결제위젯 연동 키(test_gck_ + test_gsk_)
 ///
 /// 지금은 웹(크롬)만 지원: web/payment.html 이 토스 JS SDK로 결제창을 그림
 class PaymentConfig {

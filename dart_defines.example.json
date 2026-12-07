@@ -1,7 +1,7 @@
 {
   "KAKAO_NATIVE_KEY": "여기에_카카오_네이티브_앱_키",
   "KAKAO_JS_KEY": "여기에_카카오_JavaScript_키",
-  "TOSS_CLIENT_KEY": "여기에_토스_결제위젯_클라이언트_키_test_gck_",
+  "TOSS_CLIENT_KEY": "토스 API 개별 연동 클라이언트 키 test_ck_ (결제창, 권장) 또는 결제위젯 키 test_gck_",
   "FIREBASE_API_KEY": "google-services.json의 client.api_key.current_key",
   "FIREBASE_APP_ID": "google-services.json의 client.client_info.mobilesdk_app_id",
   "FIREBASE_SENDER_ID": "google-services.json의 project_info.project_number",
