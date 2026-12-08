@@ -602,3 +602,52 @@ class EmptyView extends StatelessWidget {
     );
   }
 }
+
+/// 동적 배달팁 배지 (DUDU-62). 기본 배달팁이면 아무것도 안 그림
+class DeliveryFeeBadge extends StatelessWidget {
+  const DeliveryFeeBadge({super.key, required this.level});
+
+  final String level; // DISCOUNT / NORMAL / SURGE / NO_ROBOT
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (level) {
+      'SURGE' => const StatusBadge.primary('배달팁 할증'),
+      'NO_ROBOT' => const StatusBadge.danger('로봇 부족'),
+      'DISCOUNT' => const StatusBadge.success('배달팁 할인'),
+      _ => const SizedBox.shrink(),
+    };
+  }
+}
+
+/// 장바구니·주문서의 배달팁 안내 한 줄 (DUDU-62). 기본 배달팁이면 아무것도 안 그림
+class DeliveryFeeNote extends StatelessWidget {
+  const DeliveryFeeNote({super.key, required this.level, required this.baseFee});
+
+  final String level;
+  final int baseFee;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = '기본 ${_comma(baseFee)}원';
+    final (text, color) = switch (level) {
+      'SURGE' => ('주문이 몰려 배달팁이 올랐어요 ($base)', AppColors.primary),
+      'NO_ROBOT' => ('근처 로봇이 부족해 배달팁이 올랐고, 배달이 늦어질 수 있어요 ($base)', AppColors.danger),
+      'DISCOUNT' => ('로봇이 넉넉해서 배달팁을 할인했어요 ($base)', AppColors.success),
+      _ => ('', AppColors.textSecondary),
+    };
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 14, color: color),
+          const SizedBox(width: 4),
+          Expanded(child: Text(text, style: AppText.small.copyWith(color: color))),
+        ],
+      ),
+    );
+  }
+
+  static String _comma(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+}

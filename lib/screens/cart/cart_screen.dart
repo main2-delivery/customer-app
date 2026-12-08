@@ -62,6 +62,7 @@ class CartScreen extends StatelessWidget {
                         children: [
                           AmountRow(label: '주문 금액', value: won(cart.menuAmount)),
                           AmountRow(label: '배달비', value: won(cart.deliveryFee)),
+                          DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
                           const SizedBox(height: 4),
                           AmountRow(label: '총 결제 예정 금액', value: won(cart.totalAmount), emphasize: true),
                         ],

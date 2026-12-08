@@ -59,6 +59,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         paymentMethod: _paymentMethod,
         requestStore: _requestStore.text.trim().isEmpty ? null : _requestStore.text.trim(),
         requestRider: _requestRider.text.trim().isEmpty ? null : _requestRider.text.trim(),
+        expectedDeliveryFee: cart.deliveryFee, // 화면에 보인 배달팁 (다르면 서버가 409, DUDU-62)
       );
       if (!mounted) return;
 
@@ -100,7 +101,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('주문하지 못했어요', style: AppText.subtitle),
+          // 동적 배달팁이 바뀐 경우: 위에서 장바구니를 다시 불러와 화면엔 이미 새 금액이 보임 (DUDU-62)
+          title: Text(e.code == 'ORDER_DELIVERY_FEE_CHANGED' ? '배달팁이 바뀌었어요' : '주문하지 못했어요',
+              style: AppText.subtitle),
           content: Text(message, style: AppText.caption),
           actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
         ),
@@ -199,6 +202,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(height: 24),
           AmountRow(label: '주문 금액', value: won(cart.menuAmount)),
           AmountRow(label: '배달비', value: won(cart.deliveryFee)),
+          DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
           const SizedBox(height: 4),
           AmountRow(label: '총 결제 금액', value: won(cart.totalAmount), emphasize: true),
           const SizedBox(height: 8),

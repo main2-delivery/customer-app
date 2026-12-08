@@ -405,6 +405,8 @@ class HttpDdipApi implements DdipApi {
       distanceM: _int(json['distanceM']),
       minOrderAmount: _int(json['minOrderAmount']),
       deliveryFee: _int(json['deliveryFee']),
+      baseDeliveryFee: (json['baseDeliveryFee'] as num?)?.toInt(),
+      surgeLevel: json['surgeLevel'] as String? ?? 'NORMAL',
       openTime: '',
       closeTime: '',
       status: json['status'] as String? ?? 'CLOSED',
@@ -429,6 +431,8 @@ class HttpDdipApi implements DdipApi {
       distanceM: cached?.distanceM ?? 0,
       minOrderAmount: _int(json['minOrderAmount']),
       deliveryFee: _int(json['deliveryFee']),
+      baseDeliveryFee: (json['baseDeliveryFee'] as num?)?.toInt(),
+      surgeLevel: json['surgeLevel'] as String? ?? 'NORMAL',
       openTime: _time(json['openTime']),
       closeTime: _time(json['closeTime']),
       status: json['status'] as String? ?? 'CLOSED',
@@ -488,6 +492,8 @@ class HttpDdipApi implements DdipApi {
       distanceM: cached?.distanceM ?? 0, // 찜 목록은 거리 계산을 안 함 (주소가 바뀔 수 있어서)
       minOrderAmount: _int(json['minOrderAmount']),
       deliveryFee: _int(json['deliveryFee']),
+      baseDeliveryFee: (json['baseDeliveryFee'] as num?)?.toInt(),
+      surgeLevel: json['surgeLevel'] as String? ?? 'NORMAL',
       openTime: cached?.openTime ?? '',
       closeTime: cached?.closeTime ?? '',
       status: json['status'] as String? ?? 'CLOSED',
@@ -649,6 +655,8 @@ class HttpDdipApi implements DdipApi {
       totalAmount: _int(data['totalAmount']),
       minOrderAmount: _int(data['minOrderAmount']),
       orderable: data['orderable'] == true,
+      baseDeliveryFee: _int(data['baseDeliveryFee'] ?? data['deliveryFee']),
+      surgeLevel: data['surgeLevel'] as String? ?? 'NORMAL',
     );
   }
 
@@ -707,6 +715,7 @@ class HttpDdipApi implements DdipApi {
     required String paymentMethod,
     String? requestStore,
     String? requestRider,
+    int? expectedDeliveryFee,
   }) async {
     // 서버 요청사항은 한 칸이라 가게·배달 요청을 한 줄로 합침
     final note = [
@@ -719,6 +728,8 @@ class HttpDdipApi implements DdipApi {
       'addressId': address.addressId,
       'requestNote': note.isEmpty ? null : note,
       'paymentMethod': paymentMethod,
+      // 주문서에서 본 배달팁. 그사이 동적 배달팁이 바뀌었으면 서버가 409 DELIVERY_FEE_CHANGED (DUDU-62)
+      'expectedDeliveryFee': expectedDeliveryFee,
     }) as Map<String, dynamic>;
     final orderId = _int(json['orderId']);
     // 결제대기면 토스 결제창으로. 같은 orderKey로 다시 눌렀는데 이미 결제된 주문이면 바로 추적 화면으로

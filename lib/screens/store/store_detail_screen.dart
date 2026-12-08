@@ -301,8 +301,16 @@ class _StoreHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('최소주문 ${won(store.minOrderAmount)}     배달비 ${won(store.deliveryFee)}',
-                    style: AppText.caption.copyWith(color: AppColors.textPrimary)),
+                Row(
+                  children: [
+                    Text('최소주문 ${won(store.minOrderAmount)}     배달비 ${won(store.deliveryFee)}',
+                        style: AppText.caption.copyWith(color: AppColors.textPrimary)),
+                    if (store.surgeLevel != 'NORMAL') ...[
+                      const SizedBox(width: 6),
+                      DeliveryFeeBadge(level: store.surgeLevel),
+                    ],
+                  ],
+                ),
                 const SizedBox(height: 10),
                 Text(info, style: AppText.caption),
               ],

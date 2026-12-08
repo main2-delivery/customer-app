@@ -31,6 +31,8 @@ class CartController extends ChangeNotifier {
   int get totalCount => _cart.items.fold(0, (sum, i) => sum + i.quantity);
   int get menuAmount => _cart.menuAmount;
   int get deliveryFee => isEmpty ? 0 : _cart.deliveryFee;
+  int get baseDeliveryFee => isEmpty ? 0 : _cart.baseDeliveryFee; // 동적 배달팁 전 기본 금액 (DUDU-62)
+  String get surgeLevel => isEmpty ? 'NORMAL' : _cart.surgeLevel;
   int get totalAmount => isEmpty ? 0 : _cart.totalAmount;
   int get minOrderAmount => _cart.minOrderAmount;
   int get remainingToMinOrder => (minOrderAmount - menuAmount).clamp(0, minOrderAmount);
