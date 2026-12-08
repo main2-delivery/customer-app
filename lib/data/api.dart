@@ -102,7 +102,8 @@ abstract class DdipApi {
   Future<PaymentDetail?> getPayment(int orderId);
 
   /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
-  Stream<OrderStatusEvent> watchOrder(int orderId);
+  /// 주문 상태 SSE. 같은 연결로 오는 로봇 위치(robot-location, 1초마다)는 onRobot으로 (DUDU-81)
+  Stream<OrderStatusEvent> watchOrder(int orderId, {void Function(int orderId, TrackingRobot robot)? onRobot});
 
   // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
   Future<List<Store>> getFavorites();
@@ -436,7 +437,7 @@ class MockDdipApi implements DdipApi {
 
   /// 목: 6초마다 다음 단계로 (접수 대기 → 접수 → 조리 중 → 조리 완료 → 배달 중 → 도착)
   @override
-  Stream<OrderStatusEvent> watchOrder(int orderId) {
+  Stream<OrderStatusEvent> watchOrder(int orderId, {void Function(int orderId, TrackingRobot robot)? onRobot}) {
     const flow = [
       OrderStatus.pending,
       OrderStatus.accepted,

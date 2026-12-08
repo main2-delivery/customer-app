@@ -1,5 +1,4 @@
-import 'dart:async';
-
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -34,54 +33,59 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   late final AppState _app;
   bool _started = false;
   TrackingPoints? _points; // 가게·집 좌표 + 배달 단계·배정 로봇 (DUDU-81)
-  Timer? _poll;
-  OrderStatus? _polledStatus;
-
-  // 로봇 위치를 다시 받아 오는 간격.
-  // 로봇 배정(DELIVERY_ASSIGNED)은 주문 상태가 COOKED 그대로라 SSE 상태만으로는 알 수 없고,
-  // 실시간 위치(robot-location SSE)는 배차·이동(DUDU-37)이 붙으면 이 폴링을 대체함
-  static const _pollInterval = Duration(seconds: 3);
+  late final ValueNotifier<TrackingRobot?> _liveRobot; // SSE robot-location (1초마다, 마커·로봇 카드만 갱신)
+  OrderStatus? _loadedStatus; // 추적 정보를 마지막으로 받은 주문 상태
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_started) {
       _app = AppScope.of(context).app;
+      _liveRobot = _app.liveRobot(widget.orderId); // 구독 전에 받을 자리부터 만듦
+      _liveRobot.addListener(_onLiveRobot);
+      _app.addListener(_onAppChanged);
       _app.startTracking(widget.orderId); // 화면에 들어오면 구독
       _started = true;
       _loadPoints(); // 로봇 정보는 지도 키가 없어도 시트에 보여 줌
-      _poll = Timer.periodic(_pollInterval, (_) => _tick());
     }
   }
 
-  // 조리 완료 ~ 배달 중에만 추적 정보를 다시 받음. 그 밖에는 상태가 바뀐 순간에 한 번만
-  void _tick() {
+  // 주문 상태가 바뀌면(배달 출발·완료 등) 추적 정보를 한 번 다시 받음
+  void _onAppChanged() {
     final status = _app.orderById(widget.orderId)?.status;
-    if (status == null) return;
-    final robotActive = status == OrderStatus.cooked || status == OrderStatus.delivering;
-    if (robotActive || status != _polledStatus) {
-      _polledStatus = status;
+    if (status != null && status != _loadedStatus) {
+      _loadedStatus = status;
       _loadPoints();
     }
-    if (status.isFinished && status == _polledStatus) {
-      _poll?.cancel(); // 끝난 주문은 더 받을 게 없음
-    }
   }
 
+  // 로봇 배정은 주문 상태가 COOKED 그대로라, 첫 위치가 오면 배달 단계·로봇 이름을 받으려고 한 번 다시 받음
+  // (그 뒤로는 1초마다 오는 위치로 마커·로봇 카드만 갱신, 화면 전체는 다시 안 그림)
+  void _onLiveRobot() {
+    if (_liveRobot.value != null && _points?.robot == null) _loadPoints();
+  }
+
+  bool _loadingPoints = false; // 1초마다 오는 위치 때문에 같은 요청이 겹치지 않게
+
   Future<void> _loadPoints() async {
+    if (!mounted || _loadingPoints) return;
+    _loadingPoints = true;
     final api = AppScope.of(context).api;
     try {
       final points = await api.getTrackingPoints(widget.orderId);
       if (mounted) setState(() => _points = points);
     } catch (e) {
       debugPrint('[OrderTracking] 지도 좌표를 못 받아서 가짜 지도로 보여 줌: $e');
+    } finally {
+      _loadingPoints = false;
     }
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
-    _app.stopTracking(widget.orderId); // 화면을 나가면 연결 정리
+    _liveRobot.removeListener(_onLiveRobot);
+    _app.removeListener(_onAppChanged);
+    _app.stopTracking(widget.orderId); // 화면을 나가면 연결 정리 (로봇 위치 자리도 정리)
     super.dispose();
   }
 
@@ -197,6 +201,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 builder: (context, controller) => _TrackingSheet(
                   order: order,
                   tracking: _points,
+                  liveRobot: _liveRobot,
                   controller: controller,
                   onCancel: () => _cancel(order),
                   onPickup: () => _app.completePickup(order.orderId),
@@ -218,7 +223,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     final media = MediaQuery.of(context);
     return Padding(
       padding: EdgeInsets.only(top: media.padding.top + 60, bottom: media.size.height * 0.45),
-      child: TrackingKakaoMap(points: points, storeName: order.storeName),
+      child: TrackingKakaoMap(points: points, storeName: order.storeName, liveRobot: _liveRobot),
     );
   }
 }
@@ -373,6 +378,7 @@ class _TrackingSheet extends StatelessWidget {
   const _TrackingSheet({
     required this.order,
     required this.tracking,
+    required this.liveRobot,
     required this.controller,
     required this.onCancel,
     required this.onPickup,
@@ -380,17 +386,24 @@ class _TrackingSheet extends StatelessWidget {
 
   final Order order;
   final TrackingPoints? tracking; // 배달 단계·배정 로봇 (없으면 주문 상태로만 표시)
+  final ValueListenable<TrackingRobot?> liveRobot; // 1초마다 오는 실시간 위치
   final ScrollController controller;
   final VoidCallback onCancel;
   final VoidCallback onPickup;
 
   TrackingRobot? get _robot => tracking?.robot;
 
-  // 로봇 카드의 거리 문구 (가게로 가는 중 / 배달 중)
-  String get _robotDistanceText {
+  // 로봇 카드 문구. 실시간 위치(남은 시간)가 있으면 그걸, 없으면 처음 받은 남은 거리
+  String _robotStatusText(TrackingRobot? live) {
+    final toStore = (live?.phase ?? _robot?.phase) == 'TO_STORE';
+    final seconds = live?.remainingSeconds;
+    if (seconds != null) {
+      final arrive = seconds < 60 ? '곧 도착해요' : '도착까지 약 ${(seconds / 60).ceil()}분';
+      return toStore ? '가게로 가는 중 · $arrive' : arrive;
+    }
     final meters = _robot?.remainingMeters ?? order.remainingMeters;
-    if (meters == null) return _robot?.phase == 'TO_STORE' ? '가게로 가는 중' : '배달 중';
-    return _robot?.phase == 'TO_STORE' ? '가게까지 ${distance(meters)}' : '남은 거리 ${distance(meters)}';
+    if (meters == null) return toStore ? '가게로 가는 중' : '배달 중';
+    return toStore ? '가게까지 ${distance(meters)}' : '남은 거리 ${distance(meters)}';
   }
 
   (String, String?) get _headline {
@@ -465,7 +478,11 @@ class _TrackingSheet extends StatelessWidget {
                       children: [
                         Text(_robot?.name ?? order.robotName, style: AppText.bodyBold),
                         const SizedBox(height: 2),
-                        Text(_robotDistanceText, style: AppText.small),
+                        // 1초마다 이 한 줄만 다시 그림
+                        ValueListenableBuilder<TrackingRobot?>(
+                          valueListenable: liveRobot,
+                          builder: (context, live, _) => Text(_robotStatusText(live), style: AppText.small),
+                        ),
                       ],
                     ),
                   ),
