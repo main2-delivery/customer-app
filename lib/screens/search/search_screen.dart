@@ -42,7 +42,10 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<List<Store>> _fetch() =>
       AppScope.of(context).api.getStores(categoryId: _categoryId, keyword: _keyword.text, sort: _sort, size: 50);
 
-  void _reload() => setState(() => _stores = _fetch());
+  // setState 안에서 Future를 돌려주면 안 돼서 블록으로 (화살표는 대입한 Future를 그대로 돌려줌)
+  void _reload() => setState(() {
+        _stores = _fetch();
+      });
 
   String? get _categoryName {
     final id = _categoryId;

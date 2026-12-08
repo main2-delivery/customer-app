@@ -49,7 +49,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
   }
 
   void _reloadMenus() {
-    setState(() => _menus = AppScope.of(context).api.getMenus(widget.store.storeId));
+    setState(() {
+      _menus = AppScope.of(context).api.getMenus(widget.store.storeId); // 블록으로: 화살표면 Future를 돌려줘서 에러
+    });
   }
 
   @override
