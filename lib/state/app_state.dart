@@ -29,6 +29,9 @@ class AppState extends ChangeNotifier {
 
   bool get isLoggedIn => user != null;
 
+  /// 앱이 꺼진 상태에서 푸시를 눌러 켰는데 아직 로그인 전일 때, 로그인 뒤 열 주문 번호
+  int? pendingOrderId;
+
   Address? get defaultAddress {
     for (final a in addresses) {
       if (a.isDefault) return a;

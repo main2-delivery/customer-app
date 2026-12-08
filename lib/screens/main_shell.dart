@@ -8,6 +8,7 @@ import 'favorite/favorite_screen.dart';
 import 'home/home_screen.dart';
 import 'my/my_screen.dart';
 import 'order/order_list_screen.dart';
+import 'order/order_tracking_screen.dart';
 import 'search/search_screen.dart';
 
 /// 하단 탭: 홈 · 검색 · 찜 · 주문내역 · 마이
@@ -29,6 +30,20 @@ class _MainShellState extends State<MainShell> {
   late int _index = widget.initialIndex;
   int? _searchCategoryId;
   int _searchVersion = 0; // 카테고리로 들어올 때 검색 화면을 새로 만들기 위한 값
+
+  @override
+  void initState() {
+    super.initState();
+    // 로그인 전에 누른 푸시가 있으면 홈이 뜬 직후 그 주문 추적 화면으로 (DUDU-93)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final app = AppScope.of(context).app;
+      final orderId = app.pendingOrderId;
+      if (orderId == null) return;
+      app.pendingOrderId = null;
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: orderId)));
+    });
+  }
 
   void _select(int index, {int? categoryId}) {
     setState(() {
