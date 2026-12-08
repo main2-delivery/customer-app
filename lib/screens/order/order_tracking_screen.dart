@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -31,7 +33,14 @@ class OrderTrackingScreen extends StatefulWidget {
 class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   late final AppState _app;
   bool _started = false;
-  TrackingPoints? _points; // 실제 지도에 찍을 가게·집 좌표 (없으면 가짜 지도)
+  TrackingPoints? _points; // 가게·집 좌표 + 배달 단계·배정 로봇 (DUDU-81)
+  Timer? _poll;
+  OrderStatus? _polledStatus;
+
+  // 로봇 위치를 다시 받아 오는 간격.
+  // 로봇 배정(DELIVERY_ASSIGNED)은 주문 상태가 COOKED 그대로라 SSE 상태만으로는 알 수 없고,
+  // 실시간 위치(robot-location SSE)는 배차·이동(DUDU-37)이 붙으면 이 폴링을 대체함
+  static const _pollInterval = Duration(seconds: 3);
 
   @override
   void didChangeDependencies() {
@@ -40,7 +49,22 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       _app = AppScope.of(context).app;
       _app.startTracking(widget.orderId); // 화면에 들어오면 구독
       _started = true;
-      if (MapConfig.ready) _loadPoints(); // 카카오맵 키가 있을 때만 좌표를 받아 옴
+      _loadPoints(); // 로봇 정보는 지도 키가 없어도 시트에 보여 줌
+      _poll = Timer.periodic(_pollInterval, (_) => _tick());
+    }
+  }
+
+  // 조리 완료 ~ 배달 중에만 추적 정보를 다시 받음. 그 밖에는 상태가 바뀐 순간에 한 번만
+  void _tick() {
+    final status = _app.orderById(widget.orderId)?.status;
+    if (status == null) return;
+    final robotActive = status == OrderStatus.cooked || status == OrderStatus.delivering;
+    if (robotActive || status != _polledStatus) {
+      _polledStatus = status;
+      _loadPoints();
+    }
+    if (status.isFinished && status == _polledStatus) {
+      _poll?.cancel(); // 끝난 주문은 더 받을 게 없음
     }
   }
 
@@ -56,6 +80,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
 
   @override
   void dispose() {
+    _poll?.cancel();
     _app.stopTracking(widget.orderId); // 화면을 나가면 연결 정리
     super.dispose();
   }
@@ -132,6 +157,20 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                           _CircleButton(icon: Icons.my_location, onTap: () {}),
                         ],
                       ),
+                      if (order.status == OrderStatus.cooked && (_points?.robotToStore ?? false)) ...[
+                        const SizedBox(height: 10),
+                        CardBox(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              const Text('🤖', style: TextStyle(fontSize: 20)),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text('${_points!.robot!.name} 로봇이 음식을 가지러 가게로 가고 있어요',
+                                  style: AppText.caption.copyWith(color: AppColors.textPrimary))),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (order.status == OrderStatus.delivering) ...[
                         const SizedBox(height: 10),
                         CardBox(
@@ -157,6 +196,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 snap: true,
                 builder: (context, controller) => _TrackingSheet(
                   order: order,
+                  tracking: _points,
                   controller: controller,
                   onCancel: () => _cancel(order),
                   onPickup: () => _app.completePickup(order.orderId),
@@ -172,7 +212,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   // 키·좌표가 있으면 실제 카카오맵, 없으면 기존 가짜 지도
   Widget _map(BuildContext context, Order order) {
     final points = _points;
-    if (points == null) return _TrackingMap(order: order);
+    if (points == null || !MapConfig.ready) return _TrackingMap(order: order);
     // 웹에서는 지도 위에 겹친 버튼의 터치가 지도로 먹힐 수 있어서,
     // 위쪽 버튼 줄과 아래 시트 자리는 비우고 그 사이에만 지도를 둠
     final media = MediaQuery.of(context);
@@ -332,15 +372,26 @@ class _Glow extends StatelessWidget {
 class _TrackingSheet extends StatelessWidget {
   const _TrackingSheet({
     required this.order,
+    required this.tracking,
     required this.controller,
     required this.onCancel,
     required this.onPickup,
   });
 
   final Order order;
+  final TrackingPoints? tracking; // 배달 단계·배정 로봇 (없으면 주문 상태로만 표시)
   final ScrollController controller;
   final VoidCallback onCancel;
   final VoidCallback onPickup;
+
+  TrackingRobot? get _robot => tracking?.robot;
+
+  // 로봇 카드의 거리 문구 (가게로 가는 중 / 배달 중)
+  String get _robotDistanceText {
+    final meters = _robot?.remainingMeters ?? order.remainingMeters;
+    if (meters == null) return _robot?.phase == 'TO_STORE' ? '가게로 가는 중' : '배달 중';
+    return _robot?.phase == 'TO_STORE' ? '가게까지 ${distance(meters)}' : '남은 거리 ${distance(meters)}';
+  }
 
   (String, String?) get _headline {
     final ready = order.estimatedReadyAt == null ? null : ampmTime(order.estimatedReadyAt!);
@@ -348,7 +399,17 @@ class _TrackingSheet extends StatelessWidget {
       OrderStatus.pending => ('가게에서 주문을 확인하고 있어요', '주문 확인 후 도착 시간을 알려드릴게요'),
       OrderStatus.accepted => ('주문이 접수되었어요', ready == null ? null : '조리 완료 예정 $ready'),
       OrderStatus.cooking => ('맛있게 조리하고 있어요', ready == null ? null : '조리 완료 예정 $ready'),
-      OrderStatus.cooked => ('조리가 끝났어요', '곧 로봇이 음식을 싣고 출발해요'),
+      OrderStatus.cooked => switch (_robot) {
+          // 로봇 배정됨 (주문 상태는 COOKED 그대로, 배달 단계 ASSIGNED)
+          final robot? => (
+              '로봇이 가게로 가고 있어요',
+              robot.remainingMeters == null
+                  ? '${robot.name} · 음식을 싣고 바로 출발해요'
+                  : '${robot.name} · 가게까지 ${distance(robot.remainingMeters!)}',
+            ),
+          null when tracking?.waitingRobot ?? false => ('조리가 끝났어요', '가까운 로봇을 배정하고 있어요'),
+          null => ('조리가 끝났어요', '곧 로봇이 음식을 싣고 출발해요'),
+        },
       OrderStatus.delivering => ('로봇이 음식을 싣고 출발했어요', null),
       OrderStatus.arrived => ('로봇이 문 앞에 도착했어요!', '5분 안에 음식을 꺼내주세요'),
       OrderStatus.delivered => ('맛있게 드세요 🍽️', '따뜻한 한 끼, 띱과 함께'),
@@ -392,7 +453,7 @@ class _TrackingSheet extends StatelessWidget {
           const SizedBox(height: 24),
           if (!status.isCanceledLike) _StepIndicator(step: status.step, done: status == OrderStatus.delivered),
           const SizedBox(height: 20),
-          if (status == OrderStatus.delivering) ...[
+          if (status == OrderStatus.delivering || (status == OrderStatus.cooked && _robot != null)) ...[
             SectionBox(
               child: Row(
                 children: [
@@ -402,9 +463,9 @@ class _TrackingSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(order.robotName, style: AppText.bodyBold),
+                        Text(_robot?.name ?? order.robotName, style: AppText.bodyBold),
                         const SizedBox(height: 2),
-                        Text('남은 거리 ${distance(order.remainingMeters ?? 0)}', style: AppText.small),
+                        Text(_robotDistanceText, style: AppText.small),
                       ],
                     ),
                   ),

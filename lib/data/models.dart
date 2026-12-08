@@ -271,12 +271,41 @@ class TrackingPoints {
     required this.storeLng,
     required this.destLat,
     required this.destLng,
+    this.deliveryStatus,
+    this.robot,
   });
 
   final double storeLat; // 가게
   final double storeLng;
   final double destLat; // 배달지 (주문 시점 주소)
   final double destLng;
+  final String? deliveryStatus; // WAITING / ASSIGNED / DELIVERING / DELIVERED (조리 완료 전이면 null, DUDU-81)
+  final TrackingRobot? robot; // 배정된 로봇 (배정 전이면 null)
+
+  bool get waitingRobot => deliveryStatus == 'WAITING';
+  bool get robotToStore => robot?.phase == 'TO_STORE';
+}
+
+/// 추적 화면의 배정 로봇 (GET /tracking 의 robot, DUDU-81)
+class TrackingRobot {
+  const TrackingRobot({
+    required this.robotId,
+    required this.name,
+    required this.lat,
+    required this.lng,
+    required this.phase,
+    this.remainingMeters,
+  });
+
+  final int robotId;
+  final String name; // 띱-01
+  final double lat; // 현재 위치
+  final double lng;
+  final String phase; // TO_STORE(가게로 가는 중) / TO_CUSTOMER(배달 중) / ARRIVED(도착)
+  final int? remainingMeters; // 지금 가는 곳까지 직선거리
+
+  bool sameSpot(TrackingRobot? other) =>
+      other != null && other.robotId == robotId && other.lat == lat && other.lng == lng && other.phase == phase;
 }
 
 /// 주문의 결제·환불 내역 (GET /api/customer/orders/{id}/payment, DUDU-103)
@@ -350,7 +379,7 @@ class Order {
     this.requestRider,
     this.estimatedArrivalAt,
     this.reviewed = false,
-    this.robotName = '띱로봇 #A-07',
+    this.robotName = '띱 로봇', // 배정 로봇 이름은 추적 정보(TrackingPoints.robot)를 우선 사용
     this.remainingMeters,
     this.menuSummary,
     this.requestNote,
