@@ -62,7 +62,7 @@ Future<void> main() async {
 
   // 푸시를 누르면 그 주문 추적 화면으로 / 앱을 보고 있을 때 온 푸시는 화면 아래에 띄움
   push.listen(
-    onOpen: _openTracking,
+    onOpen: (orderId) => _openTracking(app, orderId),
     onForeground: (title, body, orderId) {
       appMessengerKey.currentState?.showSnackBar(
         SnackBar(
@@ -70,14 +70,19 @@ Future<void> main() async {
           duration: const Duration(seconds: 4),
           action: orderId == null
               ? null
-              : SnackBarAction(label: '보기', onPressed: () => _openTracking(orderId)),
+              : SnackBarAction(label: '보기', onPressed: () => _openTracking(app, orderId)),
         ),
       );
     },
   );
 }
 
-void _openTracking(int orderId) {
+void _openTracking(AppState app, int orderId) {
+  // 앱을 끈 상태에서 알림으로 켜면 로그인이 풀려 있음 → 기억해 두고 로그인 뒤 홈(MainShell)에서 엶
+  if (!app.isLoggedIn) {
+    app.pendingOrderId = orderId;
+    return;
+  }
   appNavigatorKey.currentState?.push(
     MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: orderId)),
   );
