@@ -303,6 +303,8 @@ class TrackingRobot {
     required this.lng,
     required this.phase,
     this.remainingMeters,
+    this.remainingSeconds,
+    this.measuredAt,
   });
 
   final int robotId;
@@ -310,7 +312,9 @@ class TrackingRobot {
   final double lat; // 현재 위치
   final double lng;
   final String phase; // TO_STORE(가게로 가는 중) / TO_CUSTOMER(배달 중) / ARRIVED(도착)
-  final int? remainingMeters; // 지금 가는 곳까지 직선거리
+  final int? remainingMeters; // 지금 가는 곳까지 직선거리 (GET /tracking)
+  final int? remainingSeconds; // 집 도착까지 남은 시간 (SSE robot-location, DUDU-37·81)
+  final DateTime? measuredAt; // 위치를 잰 시각 (늦게 온 위치 버리기용)
 
   bool sameSpot(TrackingRobot? other) =>
       other != null && other.robotId == robotId && other.lat == lat && other.lng == lng && other.phase == phase;

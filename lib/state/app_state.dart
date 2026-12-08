@@ -285,6 +285,24 @@ class AppState extends ChangeNotifier {
   final Map<int, Timer> _reconnectTimers = {};
   final Set<int> _watching = {}; // 추적 화면이 열려 있는 주문
 
+  // 주문별 실시간 로봇 위치 (SSE robot-location, 1초마다, DUDU-81)
+  // AppState 전체 알림(notifyListeners)을 쓰면 1초마다 화면 전체가 다시 그려져서, 따로 둔 ValueNotifier로 마커만 갱신
+  final Map<int, ValueNotifier<TrackingRobot?>> _liveRobots = {};
+
+  ValueNotifier<TrackingRobot?> liveRobot(int orderId) =>
+      _liveRobots.putIfAbsent(orderId, () => ValueNotifier<TrackingRobot?>(null));
+
+  void _onRobot(int orderId, TrackingRobot robot) {
+    final notifier = _liveRobots[orderId];
+    if (notifier == null) return; // 추적 화면이 닫힌 주문
+    final previous = notifier.value;
+    // 늦게 도착한 이전 위치는 버림 (재연결·네트워크 지연으로 순서가 바뀔 수 있음)
+    if (previous?.measuredAt != null && robot.measuredAt != null && robot.measuredAt!.isBefore(previous!.measuredAt!)) {
+      return;
+    }
+    notifier.value = robot;
+  }
+
   /// 추적 화면에 들어오면 구독. 구독하면 서버가 현재 상태부터 보내 줌
   void startTracking(int orderId) {
     if (!_watching.add(orderId)) return;
@@ -297,11 +315,12 @@ class AppState extends ChangeNotifier {
     _watching.remove(orderId);
     _reconnectTimers.remove(orderId)?.cancel();
     _subscriptions.remove(orderId)?.cancel();
+    _liveRobots.remove(orderId)?.dispose();
   }
 
   void _subscribe(int orderId) {
     _subscriptions[orderId]?.cancel();
-    _subscriptions[orderId] = api.watchOrder(orderId).listen(
+    _subscriptions[orderId] = api.watchOrder(orderId, onRobot: _onRobot).listen(
       _applyEvent,
       onError: (Object _) {}, // 끊김은 onDone에서 다시 연결
       onDone: () {

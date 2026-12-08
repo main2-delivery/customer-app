@@ -812,6 +812,30 @@ class HttpDdipApi implements DdipApi {
     );
   }
 
+  // SSE robot-location 한 건 → (주문 번호, 로봇). 형식이 이상하면 무시
+  static (int, TrackingRobot)? _robotLocation(String data) {
+    try {
+      final json = jsonDecode(data) as Map<String, dynamic>;
+      final lat = _coord(json['lat']);
+      final lng = _coord(json['lng']);
+      if (lat == null || lng == null) return null;
+      return (
+        _int(json['orderId']),
+        TrackingRobot(
+          robotId: _int(json['robotId']),
+          name: _str(json['robotName']),
+          lat: lat,
+          lng: lng,
+          phase: _str(json['phase']),
+          remainingSeconds: (json['remainingSeconds'] as num?)?.toInt(),
+          measuredAt: _date(json['measuredAt']),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   // 배정 로봇 (배정 전이거나 좌표가 없으면 null, DUDU-81)
   static TrackingRobot? _trackingRobot(Map<String, dynamic>? json) {
     if (json == null) return null;
@@ -910,7 +934,7 @@ class HttpDdipApi implements DdipApi {
   // ---------------------------------------------------------------------------
 
   @override
-  Stream<OrderStatusEvent> watchOrder(int orderId) {
+  Stream<OrderStatusEvent> watchOrder(int orderId, {void Function(int orderId, TrackingRobot robot)? onRobot}) {
     late final StreamController<OrderStatusEvent> controller;
     http.Client? client;
     StreamSubscription<SseEvent>? subscription;
@@ -963,7 +987,14 @@ class HttpDdipApi implements DdipApi {
           subscription = parseSse(response.stream).listen(
             (event) {
               restartIdleTimer();
-              if (event.name != 'order-status' || controller.isClosed) return;
+              if (controller.isClosed) return;
+              // 로봇 위치 (배달 서버 → Redis → 고객 서버 → 1초마다, DUDU-37·81). 화면 전체가 아니라 마커만 갱신하게 따로 넘김
+              if (event.name == 'robot-location') {
+                final robot = _robotLocation(event.data);
+                if (robot != null) onRobot?.call(robot.$1, robot.$2);
+                return;
+              }
+              if (event.name != 'order-status') return;
               final json = jsonDecode(event.data) as Map<String, dynamic>;
               controller.add(OrderStatusEvent(
                 orderId: _int(json['orderId']),
