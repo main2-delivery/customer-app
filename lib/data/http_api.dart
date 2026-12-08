@@ -791,7 +791,30 @@ class HttpDdipApi implements DdipApi {
     final destLat = _coord(dest?['lat']);
     final destLng = _coord(dest?['lng']);
     if (storeLat == null || storeLng == null || destLat == null || destLng == null) return null;
-    return TrackingPoints(storeLat: storeLat, storeLng: storeLng, destLat: destLat, destLng: destLng);
+    return TrackingPoints(
+      storeLat: storeLat,
+      storeLng: storeLng,
+      destLat: destLat,
+      destLng: destLng,
+      deliveryStatus: json['deliveryStatus'] as String?,
+      robot: _trackingRobot(json['robot'] as Map<String, dynamic>?),
+    );
+  }
+
+  // 배정 로봇 (배정 전이거나 좌표가 없으면 null, DUDU-81)
+  static TrackingRobot? _trackingRobot(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final lat = _coord(json['lat']);
+    final lng = _coord(json['lng']);
+    if (lat == null || lng == null) return null;
+    return TrackingRobot(
+      robotId: _int(json['robotId']),
+      name: _str(json['name']),
+      lat: lat,
+      lng: lng,
+      phase: _str(json['phase']),
+      remainingMeters: (json['remainingMeters'] as num?)?.toInt(),
+    );
   }
 
   @override
