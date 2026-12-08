@@ -64,7 +64,18 @@ class StoreCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Text('배달비 ${won(store.deliveryFee)}  ·  최소주문 ${won(store.minOrderAmount)}', style: AppText.caption),
+          Row(
+            children: [
+              Flexible(
+                child: Text('배달비 ${won(store.deliveryFee)}  ·  최소주문 ${won(store.minOrderAmount)}',
+                    style: AppText.caption),
+              ),
+              if (store.surgeLevel != 'NORMAL') ...[
+                const SizedBox(width: 6),
+                DeliveryFeeBadge(level: store.surgeLevel),
+              ],
+            ],
+          ),
           if (store.firstOrderFree) ...[
             const SizedBox(height: 8),
             const StatusBadge.primary('첫 주문 배달비 무료'),

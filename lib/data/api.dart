@@ -86,6 +86,7 @@ abstract class DdipApi {
     required String paymentMethod,
     String? requestStore,
     String? requestRider,
+    int? expectedDeliveryFee,
   });
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
@@ -317,6 +318,7 @@ class MockDdipApi implements DdipApi {
     required String paymentMethod,
     String? requestStore,
     String? requestRider,
+    int? expectedDeliveryFee,
   }) async {
     await _delay(1500);
 

@@ -39,6 +39,8 @@ class Store {
     this.firstOrderFree = false,
     this.categoryName = '',
     this.imageUrl,
+    this.baseDeliveryFee,
+    this.surgeLevel = 'NORMAL',
   });
 
   final int storeId;
@@ -58,6 +60,8 @@ class Store {
   final String emoji;
   final bool firstOrderFree;
   final String? imageUrl; // 가게 대표 사진 (없으면 이모지)
+  final int? baseDeliveryFee; // 가게 기본 배달팁 (deliveryFee는 지금 적용되는 동적 배달팁, DUDU-62)
+  final String surgeLevel; // DISCOUNT / NORMAL / SURGE / NO_ROBOT
 
   bool get isOpen => status == 'OPEN';
   String get statusLabel => switch (status) {
@@ -177,6 +181,8 @@ class CartSnapshot {
     this.totalAmount = 0,
     this.minOrderAmount = 0,
     this.orderable = false,
+    this.baseDeliveryFee = 0,
+    this.surgeLevel = 'NORMAL',
   });
 
   static const empty = CartSnapshot();
@@ -189,6 +195,8 @@ class CartSnapshot {
   final int totalAmount;
   final int minOrderAmount;
   final bool orderable;
+  final int baseDeliveryFee; // 가게 기본 배달팁 (DUDU-62)
+  final String surgeLevel; // DISCOUNT / NORMAL / SURGE / NO_ROBOT
 }
 
 /// 주문 상태 (DUDU-8 합의안 초안 기준)
