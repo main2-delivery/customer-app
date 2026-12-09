@@ -468,6 +468,59 @@ class HttpDdipApi implements DdipApi {
   // 찜 (DUDU-76)
   // ---------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------
+  // 선착순 쿠폰 (DUDU-41)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<CouponEvent>> getCouponEvents() async {
+    final data = await _send('GET', '/api/customer/coupon-events') as List<dynamic>;
+    return [
+      for (final json in data.cast<Map<String, dynamic>>())
+        CouponEvent(
+          eventId: _int(json['eventId']),
+          name: _str(json['name']),
+          discountAmount: _int(json['discountAmount']),
+          minOrderAmount: _int(json['minOrderAmount']),
+          totalQuantity: _int(json['totalQuantity']),
+          remaining: _int(json['remaining']),
+          issued: json['issued'] == true,
+          endsAt: _date(json['endsAt']),
+        ),
+    ];
+  }
+
+  @override
+  Future<MyCoupon> issueCoupon(int eventId) async {
+    final json = await _send('POST', '/api/customer/coupon-events/$eventId/issue') as Map<String, dynamic>;
+    return MyCoupon(
+      couponId: _int(json['couponId']),
+      name: _str(json['name']),
+      discountAmount: _int(json['discountAmount']),
+      minOrderAmount: _int(json['minOrderAmount']),
+      status: 'ISSUED',
+      expiresAt: _date(json['expiresAt']) ?? DateTime.now(),
+      usable: true,
+    );
+  }
+
+  @override
+  Future<List<MyCoupon>> getMyCoupons() async {
+    final data = await _send('GET', '/api/customer/coupons') as List<dynamic>;
+    return [
+      for (final json in data.cast<Map<String, dynamic>>())
+        MyCoupon(
+          couponId: _int(json['couponId']),
+          name: _str(json['name']),
+          discountAmount: _int(json['discountAmount']),
+          minOrderAmount: _int(json['minOrderAmount']),
+          status: _str(json['status']),
+          expiresAt: _date(json['expiresAt']) ?? DateTime.now(),
+          usable: json['usable'] == true,
+        ),
+    ];
+  }
+
   @override
   Future<List<Store>> getFavorites() async {
     final data = await _send('GET', '/api/customer/favorites') as List<dynamic>;
@@ -716,6 +769,7 @@ class HttpDdipApi implements DdipApi {
     String? requestStore,
     String? requestRider,
     int? expectedDeliveryFee,
+    int? couponId,
   }) async {
     // 서버 요청사항은 한 칸이라 가게·배달 요청을 한 줄로 합침
     final note = [
@@ -730,6 +784,8 @@ class HttpDdipApi implements DdipApi {
       'paymentMethod': paymentMethod,
       // 주문서에서 본 배달팁. 그사이 동적 배달팁이 바뀌었으면 서버가 409 DELIVERY_FEE_CHANGED (DUDU-62)
       'expectedDeliveryFee': expectedDeliveryFee,
+      // 쓸 쿠폰. 할인액은 서버가 계산 (쿠폰 검증 실패면 COUPON_* 에러, DUDU-41)
+      'couponId': couponId,
     }) as Map<String, dynamic>;
     final orderId = _int(json['orderId']);
     // 결제대기면 토스 결제창으로. 같은 orderKey로 다시 눌렀는데 이미 결제된 주문이면 바로 추적 화면으로
@@ -920,6 +976,7 @@ class HttpDdipApi implements DdipApi {
       createdAt: createdAt,
       requestNote: json['requestNote'] as String?,
       cancelReason: json['cancelReason'] as String?,
+      discountAmount: _int(json['discountAmount']),
     );
   }
 

@@ -87,6 +87,7 @@ abstract class DdipApi {
     String? requestStore,
     String? requestRider,
     int? expectedDeliveryFee,
+    int? couponId,
   });
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
@@ -104,6 +105,14 @@ abstract class DdipApi {
   /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
   /// 주문 상태 SSE. 같은 연결로 오는 로봇 위치(robot-location, 1초마다)는 onRobot으로 (DUDU-81)
   Stream<OrderStatusEvent> watchOrder(int orderId, {void Function(int orderId, TrackingRobot robot)? onRobot});
+
+  // 선착순 쿠폰 (DUDU-41)
+  /// 진행 중인 이벤트 (남은 수량·내가 받았는지)
+  Future<List<CouponEvent>> getCouponEvents();
+  /// 쿠폰 받기. 이미 받았으면 409 COUPON_ALREADY_ISSUED, 소진이면 410 COUPON_SOLD_OUT
+  Future<MyCoupon> issueCoupon(int eventId);
+  /// 내 쿠폰함 (쓸 수 있는 것 먼저)
+  Future<List<MyCoupon>> getMyCoupons();
 
   // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
   Future<List<Store>> getFavorites();
@@ -320,6 +329,7 @@ class MockDdipApi implements DdipApi {
     String? requestStore,
     String? requestRider,
     int? expectedDeliveryFee,
+    int? couponId,
   }) async {
     await _delay(1500);
 
@@ -340,6 +350,20 @@ class MockDdipApi implements DdipApi {
     if (!store.isOpen) throw ApiException('지금은 주문할 수 없는 가게예요.', code: 'STORE_CLOSED');
     if (menuAmount < store.minOrderAmount) {
       throw ApiException('최소 주문 금액을 채워주세요.', code: 'MIN_ORDER_AMOUNT');
+    }
+
+    // 쿠폰 (DUDU-41): 서버와 같은 검증 → 할인은 메뉴 금액을 넘지 않음
+    var discountAmount = 0;
+    if (couponId != null) {
+      final index = _myCoupons.indexWhere((c) => c.couponId == couponId);
+      if (index < 0) throw ApiException('쿠폰을 찾을 수 없습니다.', code: 'COUPON_NOT_FOUND');
+      final coupon = _myCoupons[index];
+      if (!coupon.usable) throw ApiException('사용할 수 없는 쿠폰입니다. (이미 사용했거나 만료됨)', code: 'COUPON_NOT_USABLE');
+      if (menuAmount < coupon.minOrderAmount) {
+        throw ApiException('쿠폰 최소 주문금액을 채우지 못했습니다.', code: 'COUPON_MIN_ORDER_NOT_MET');
+      }
+      discountAmount = coupon.discountFor(menuAmount);
+      _myCoupons[index] = _usedCopy(coupon);
     }
 
     final now = DateTime.now();
@@ -373,6 +397,7 @@ class MockDdipApi implements DdipApi {
       requestRider: requestRider,
       estimatedArrivalAt: now.add(const Duration(minutes: 35)),
       remainingMeters: store.distanceM + 500,
+      discountAmount: discountAmount,
     );
     _orders.insert(0, order);
     _cartQuantities.clear(); // 서버도 주문이 저장되면 장바구니를 비움
@@ -585,6 +610,60 @@ class MockDdipApi implements DdipApi {
     final updated = order.copyWith(status: next, remainingMeters: remaining);
     _orders[index] = updated;
     return updated;
+  }
+
+  // ---------- 선착순 쿠폰 (목, DUDU-41) ----------
+  final List<MyCoupon> _myCoupons = [];
+  var _mockEvent = CouponEvent(
+    eventId: 1,
+    name: '점심 선착순 3,000원',
+    discountAmount: 3000,
+    minOrderAmount: 15000,
+    totalQuantity: 100,
+    remaining: 37,
+    issued: false,
+    endsAt: DateTime.now().add(const Duration(days: 7)),
+  );
+
+  MyCoupon _usedCopy(MyCoupon c) => MyCoupon(
+        couponId: c.couponId,
+        name: c.name,
+        discountAmount: c.discountAmount,
+        minOrderAmount: c.minOrderAmount,
+        status: 'USED',
+        expiresAt: c.expiresAt,
+        usable: false,
+      );
+
+  @override
+  Future<List<CouponEvent>> getCouponEvents() async {
+    await _delay(150);
+    return [_mockEvent];
+  }
+
+  @override
+  Future<MyCoupon> issueCoupon(int eventId) async {
+    await _delay(300);
+    if (_mockEvent.issued) throw ApiException('이미 받은 쿠폰입니다.', code: 'COUPON_ALREADY_ISSUED');
+    if (_mockEvent.soldOut) throw ApiException('쿠폰이 모두 소진되었습니다.', code: 'COUPON_SOLD_OUT');
+    _mockEvent = _mockEvent.copyWith(remaining: _mockEvent.remaining - 1, issued: true);
+    final coupon = MyCoupon(
+      couponId: _myCoupons.length + 1,
+      name: _mockEvent.name,
+      discountAmount: _mockEvent.discountAmount,
+      minOrderAmount: _mockEvent.minOrderAmount,
+      status: 'ISSUED',
+      expiresAt: DateTime.now().add(const Duration(days: 7)),
+      usable: true,
+    );
+    _myCoupons.insert(0, coupon);
+    return coupon;
+  }
+
+  @override
+  Future<List<MyCoupon>> getMyCoupons() async {
+    await _delay(150);
+    return [..._myCoupons.where((c) => c.usable), ..._myCoupons.where((c) => !c.usable)];
   }
 
   // ---------- 찜 (목) ----------

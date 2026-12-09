@@ -7,6 +7,7 @@ import '../address/address_list_screen.dart';
 import '../auth/login_screen.dart';
 import '../main_shell.dart';
 import '../review/my_reviews_screen.dart';
+import 'coupon_box_screen.dart';
 
 /// USR-03_마이
 class MyScreen extends StatelessWidget {
@@ -46,6 +47,11 @@ class MyScreen extends StatelessWidget {
                 title: '내 배달 주소',
                 subtitle: '집 · 회사 주소 관리',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddressListScreen())),
+              ),
+              _MenuTile(
+                title: '쿠폰함',
+                subtitle: '받은 쿠폰 확인하기',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CouponBoxScreen())),
               ),
               _MenuTile(
                 title: '내가 쓴 리뷰',

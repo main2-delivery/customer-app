@@ -224,6 +224,7 @@ class AppState extends ChangeNotifier {
     String? requestStore,
     String? requestRider,
     int? expectedDeliveryFee,
+    int? couponId,
   }) async {
     final result = await api.createOrder(
       orderKey: orderKey,
@@ -234,6 +235,7 @@ class AppState extends ChangeNotifier {
       requestStore: requestStore,
       requestRider: requestRider,
       expectedDeliveryFee: expectedDeliveryFee,
+      couponId: couponId,
     );
     final order = result.order;
     if (order != null) {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/category_image.dart';
+import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
@@ -176,7 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            const _Banner(),
+            const _CouponBanner(),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -242,6 +243,123 @@ class _HomeScreenState extends State<HomeScreen> {
   String _short(String address) {
     final parts = address.split(' ');
     return parts.length > 2 ? parts.sublist(parts.length - 2).join(' ') : address;
+  }
+}
+
+// 선착순 쿠폰 배너 (DUDU-41). 진행 중인 이벤트가 없거나 못 불러오면 기존 배너
+class _CouponBanner extends StatefulWidget {
+  const _CouponBanner();
+
+  @override
+  State<_CouponBanner> createState() => _CouponBannerState();
+}
+
+class _CouponBannerState extends State<_CouponBanner> {
+  CouponEvent? _event;
+  bool _started = false;
+  bool _issuing = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final events = await AppScope.of(context).api.getCouponEvents();
+      if (mounted) setState(() => _event = events.isEmpty ? null : events.first);
+    } catch (_) {
+      // 배너는 부가 기능이라 실패하면 기존 배너만 보여 줌
+    }
+  }
+
+  Future<void> _issue() async {
+    final event = _event;
+    if (event == null || _issuing || event.issued || event.soldOut) return;
+    setState(() => _issuing = true);
+    try {
+      await AppScope.of(context).api.issueCoupon(event.eventId);
+      if (!mounted) return;
+      setState(() => _event = event.copyWith(issued: true, remaining: event.remaining - 1));
+      showToast(context, '쿠폰을 받았어요! 마이 > 쿠폰함에서 확인할 수 있어요.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'COUPON_ALREADY_ISSUED') {
+        setState(() => _event = event.copyWith(issued: true));
+      } else if (e.code == 'COUPON_SOLD_OUT') {
+        setState(() => _event = event.copyWith(remaining: 0));
+      }
+      showToast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _issuing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = _event;
+    if (event == null) return const _Banner();
+    final String buttonLabel;
+    if (event.issued) {
+      buttonLabel = '받았어요';
+    } else if (event.soldOut) {
+      buttonLabel = '마감';
+    } else {
+      buttonLabel = '받기';
+    }
+    final active = !event.issued && !event.soldOut;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8F57)]),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  event.soldOut ? '선착순 쿠폰 · 마감' : '선착순 ${comma(event.totalQuantity)}장 · 남은 ${comma(event.remaining)}장',
+                  style: AppText.small.copyWith(color: Colors.white),
+                ),
+                const SizedBox(height: 2),
+                Text('${won(event.discountAmount)} 할인 쿠폰', style: AppText.title.copyWith(color: Colors.white)),
+                const SizedBox(height: 2),
+                Text(
+                  '${won(event.minOrderAmount)} 이상 주문 시',
+                  style: AppText.small.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 40,
+            child: FilledButton(
+              onPressed: active && !_issuing ? _issue : null,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: AppColors.primary,
+                disabledBackgroundColor: Colors.white.withValues(alpha: 0.35),
+                disabledForegroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              child: _issuing
+                  ? const SizedBox(
+                      width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary))
+                  : Text(buttonLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
