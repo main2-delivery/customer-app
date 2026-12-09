@@ -6,10 +6,12 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
+import '../../data/models.dart';
 import '../../data/payment/payment_config.dart';
 import '../../data/payment/payment_launcher.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
+import '../my/coupon_box_screen.dart';
 import 'order_tracking_screen.dart';
 
 /// USR-06_주문서 / USR-06_결제_로딩 (DUDU-47, 71)
@@ -29,6 +31,81 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _requestRider = TextEditingController();
   String _paymentMethod = 'CARD';
   bool _paying = false;
+
+  // 쿠폰 (DUDU-41): 쓸 수 있는 내 쿠폰 + 고른 쿠폰. 할인액은 화면용, 최종 금액은 서버가 다시 계산
+  List<MyCoupon> _coupons = const [];
+  int? _selectedCouponId;
+  bool _couponsStarted = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_couponsStarted) {
+      _couponsStarted = true;
+      _loadCoupons();
+    }
+  }
+
+  Future<void> _loadCoupons() async {
+    try {
+      final coupons = await AppScope.of(context).api.getMyCoupons();
+      if (!mounted) return;
+      setState(() {
+        _coupons = coupons.where((c) => c.usable).toList();
+        if (!_coupons.any((c) => c.couponId == _selectedCouponId)) _selectedCouponId = null;
+      });
+    } catch (_) {
+      // 쿠폰을 못 불러와도 주문은 할 수 있음 (쿠폰 없이)
+    }
+  }
+
+  /// 지금 장바구니 금액에 실제로 적용되는 쿠폰 (최소 주문금액 미달이면 null)
+  MyCoupon? _appliedCoupon(int menuAmount) {
+    for (final c in _coupons) {
+      if (c.couponId == _selectedCouponId) return c.canApply(menuAmount) ? c : null;
+    }
+    return null;
+  }
+
+  Future<void> _pickCoupon(int menuAmount) async {
+    const none = -1;
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetContext) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(sheetContext).size.height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            children: [
+              const Text('쿠폰 선택', style: AppText.subtitle),
+              const SizedBox(height: 16),
+              for (final c in _coupons) ...[
+                CouponCard(
+                  coupon: c,
+                  selected: c.couponId == _selectedCouponId,
+                  disabledReason: c.canApply(menuAmount)
+                      ? null
+                      : '${won(c.minOrderAmount - menuAmount)} 더 담으면 쓸 수 있어요',
+                  onTap: () => Navigator.of(sheetContext).pop(c.couponId),
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextButton(
+                onPressed: () => Navigator.of(sheetContext).pop(none),
+                child: Text('쿠폰 사용 안 함', style: AppText.caption),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _selectedCouponId = picked == none ? null : picked);
+  }
 
   static String _newOrderKey() {
     final r = Random.secure();
@@ -60,6 +137,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         requestStore: _requestStore.text.trim().isEmpty ? null : _requestStore.text.trim(),
         requestRider: _requestRider.text.trim().isEmpty ? null : _requestRider.text.trim(),
         expectedDeliveryFee: cart.deliveryFee, // 화면에 보인 배달팁 (다르면 서버가 409, DUDU-62)
+        couponId: _appliedCoupon(cart.menuAmount)?.couponId, // 할인은 서버가 계산 (DUDU-41)
       );
       if (!mounted) return;
 
@@ -92,6 +170,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } on ApiException catch (e) {
       // 그사이 품절·가격 변경·최소금액 미달이 생겼을 수 있음 → 서버 장바구니로 다시 맞춤
       await cart.refresh();
+      // 쿠폰을 그사이 다른 곳에서 썼거나 만료됨 → 쿠폰 목록을 다시 받고 선택 해제
+      final couponError = e.code?.startsWith('COUPON_') ?? false;
+      if (couponError) {
+        _selectedCouponId = null;
+        await _loadCoupons();
+      }
       if (!mounted) return;
       setState(() => _paying = false);
       // 그사이 가게가 없어졌으면 서버가 장바구니를 비움 (장바구니 조회 시) → 맞는 안내로 바꿈
@@ -102,7 +186,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           // 동적 배달팁이 바뀐 경우: 위에서 장바구니를 다시 불러와 화면엔 이미 새 금액이 보임 (DUDU-62)
-          title: Text(e.code == 'ORDER_DELIVERY_FEE_CHANGED' ? '배달팁이 바뀌었어요' : '주문하지 못했어요',
+          title: Text(
+              e.code == 'ORDER_DELIVERY_FEE_CHANGED'
+                  ? '배달팁이 바뀌었어요'
+                  : couponError
+                      ? '쿠폰을 쓸 수 없어요'
+                      : '주문하지 못했어요',
               style: AppText.subtitle),
           content: Text(message, style: AppText.caption),
           actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
@@ -120,6 +209,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final scope = AppScope.of(context);
     final cart = scope.cart;
     final store = cart.store;
+    final coupon = _appliedCoupon(cart.menuAmount);
+    final discount = coupon?.discountFor(cart.menuAmount) ?? 0;
+    final total = cart.totalAmount - discount;
     return Scaffold(
       appBar: const SubAppBar(title: '주문 · 결제'),
       body: ListView(
@@ -200,11 +292,37 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ],
           ),
           const SizedBox(height: 24),
+          const Text('쿠폰', style: AppText.subtitle),
+          const SizedBox(height: 12),
+          SectionBox(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            onTap: _paying || _coupons.isEmpty ? null : () => _pickCoupon(cart.menuAmount),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    coupon != null
+                        ? '${coupon.name}  -${won(discount)}'
+                        : _coupons.isEmpty
+                            ? '사용 가능한 쿠폰이 없어요'
+                            : '사용 가능한 쿠폰 ${_coupons.length}장',
+                    style: coupon != null
+                        ? AppText.bodyBold.copyWith(color: AppColors.primary)
+                        : AppText.body.copyWith(color: AppColors.textSecondary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (_coupons.isNotEmpty) const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
           AmountRow(label: '주문 금액', value: won(cart.menuAmount)),
           AmountRow(label: '배달비', value: won(cart.deliveryFee)),
           DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
           const SizedBox(height: 4),
-          AmountRow(label: '총 결제 금액', value: won(cart.totalAmount), emphasize: true),
+          if (discount > 0) AmountRow(label: '쿠폰 할인', value: '-${won(discount)}'),
+          AmountRow(label: '총 결제 금액', value: won(total), emphasize: true),
           const SizedBox(height: 8),
           Text('화면의 금액은 예상 금액이며, 최종 금액은 서버에서 다시 계산돼요.', style: AppText.small),
         ],
@@ -212,7 +330,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       bottomNavigationBar: BottomCta(
         caption: _paying ? '안전하게 결제하고 있어요. 잠시만 기다려주세요.' : '주문 내용을 확인했으며 결제에 동의합니다.',
         child: PrimaryButton(
-          label: '${won(cart.totalAmount)} 결제하기',
+          label: '${won(total)} 결제하기',
           loading: _paying,
           loadingLabel: '결제 처리 중',
           onPressed: cart.orderable && scope.app.defaultAddress != null ? _pay : null,

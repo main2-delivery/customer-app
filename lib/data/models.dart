@@ -397,6 +397,7 @@ class Order {
     this.requestNote,
     this.estimatedReadyAt,
     this.cancelReason,
+    this.discountAmount = 0,
   });
 
   final int orderId;
@@ -424,8 +425,9 @@ class Order {
   final String? requestNote; // 서버 요청사항 (가게·배달 요청을 합친 한 줄)
   final DateTime? estimatedReadyAt; // 조리 예상 완료 시각 (접수 때 서버가 계산)
   final String? cancelReason; // 거절·취소 사유
+  final int discountAmount; // 쿠폰 할인 (DUDU-41)
 
-  int get totalPrice => menuAmount + deliveryFee;
+  int get totalPrice => menuAmount + deliveryFee - discountAmount;
 
   String get itemSummary {
     if (items.isEmpty) return menuSummary ?? '';
@@ -470,6 +472,7 @@ class Order {
         requestNote: requestNote,
         estimatedReadyAt: estimatedReadyAt ?? this.estimatedReadyAt,
         cancelReason: cancelReason ?? this.cancelReason,
+        discountAmount: discountAmount,
       );
 }
 
@@ -568,4 +571,69 @@ class NotificationPage {
   final List<AppNotification> items;
   final int unreadCount;
   final bool hasNext;
+}
+
+/// 진행 중인 선착순 쿠폰 이벤트 (홈 배너, DUDU-41)
+class CouponEvent {
+  const CouponEvent({
+    required this.eventId,
+    required this.name,
+    required this.discountAmount,
+    required this.minOrderAmount,
+    required this.totalQuantity,
+    required this.remaining,
+    required this.issued,
+    this.endsAt,
+  });
+
+  final int eventId;
+  final String name;
+  final int discountAmount;
+  final int minOrderAmount;
+  final int totalQuantity;
+  final int remaining; // 남은 수량
+  final bool issued; // 내가 이미 받았는지
+  final DateTime? endsAt;
+
+  bool get soldOut => remaining <= 0;
+
+  CouponEvent copyWith({int? remaining, bool? issued}) => CouponEvent(
+        eventId: eventId,
+        name: name,
+        discountAmount: discountAmount,
+        minOrderAmount: minOrderAmount,
+        totalQuantity: totalQuantity,
+        remaining: remaining ?? this.remaining,
+        issued: issued ?? this.issued,
+        endsAt: endsAt,
+      );
+}
+
+/// 내 쿠폰함의 쿠폰 1장 (DUDU-41)
+class MyCoupon {
+  const MyCoupon({
+    required this.couponId,
+    required this.name,
+    required this.discountAmount,
+    required this.minOrderAmount,
+    required this.status,
+    required this.expiresAt,
+    required this.usable,
+  });
+
+  final int couponId;
+  final String name;
+  final int discountAmount;
+  final int minOrderAmount;
+  final String status; // ISSUED / USED
+  final DateTime expiresAt;
+  final bool usable; // 지금 쓸 수 있는지 (서버 기준: 안 썼고 만료 전)
+
+  bool get used => status == 'USED';
+
+  /// 이 주문 금액(메뉴 금액)에 쓸 수 있는지
+  bool canApply(int menuAmount) => usable && menuAmount >= minOrderAmount;
+
+  /// 실제 할인액 (메뉴 금액을 넘지 않음, 서버와 같은 규칙)
+  int discountFor(int menuAmount) => discountAmount < menuAmount ? discountAmount : menuAmount;
 }

@@ -103,6 +103,8 @@ class OrderDetailScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     AmountRow(label: '주문 금액', value: won(order.menuAmount)),
                     AmountRow(label: '배달비', value: won(order.deliveryFee)),
+                    if (order.discountAmount > 0)
+                      AmountRow(label: '쿠폰 할인', value: '-${won(order.discountAmount)}'),
                     AmountRow(label: '총 결제 금액', value: won(order.totalPrice), emphasize: true),
                   ],
                 ),
