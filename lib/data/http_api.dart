@@ -30,6 +30,9 @@ class HttpDdipApi implements DdipApi {
   final Map<int, Store> _storeCache = {};
 
   static const _timeout = Duration(seconds: 10);
+  // 결제 승인은 서버가 토스 응답을 최대 30초 기다리므로(TossPaymentsClient readTimeout) 그보다 길게
+  // 10초로 두면 서버는 승인했는데 앱만 실패로 보여 줌 (결제됨 + 업주에게 주문 도착 + 장바구니 비워짐)
+  static const _confirmTimeout = Duration(seconds: 40);
   static const _sseIdleLimit = Duration(seconds: 45); // 서버 하트비트는 15초마다
 
   // ---------------------------------------------------------------------------
@@ -56,14 +59,14 @@ class HttpDdipApi implements DdipApi {
       code == 'AUTH_REFRESH_INVALID';
 
   /// 요청 + 401이면 재발급 후 한 번 다시 시도. 그래도 안 되면 로그인 화면으로 (onUnauthorized)
-  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Object? body}) async {
+  Future<dynamic> _send(String method, String path, {Map<String, String>? query, Object? body, Duration? timeout}) async {
     try {
-      return await _sendOnce(method, path, query: query, body: body);
+      return await _sendOnce(method, path, query: query, body: body, timeout: timeout);
     } on ApiException catch (e) {
       final isAuthApi = path.startsWith(_authPath);
       // 액세스 쿠키가 만료됐거나(AUTH_TOKEN_EXPIRED) 브라우저가 지워 버린 경우(COMMON_UNAUTHORIZED) → 리프레시로 살려 봄
       if (!isAuthApi && (e.code == 'AUTH_TOKEN_EXPIRED' || e.code == 'COMMON_UNAUTHORIZED') && await _refreshSession()) {
-        return _sendOnce(method, path, query: query, body: body);
+        return _sendOnce(method, path, query: query, body: body, timeout: timeout);
       }
       if (!isAuthApi && _isUnauthorized(e.code)) onUnauthorized?.call();
       rethrow;
@@ -82,14 +85,15 @@ class HttpDdipApi implements DdipApi {
   }
 
   /// 요청을 보내고 ApiResponse의 data를 꺼냄. 실패하면 서버 에러 메시지로 ApiException
-  Future<dynamic> _sendOnce(String method, String path, {Map<String, String>? query, Object? body}) async {
+  Future<dynamic> _sendOnce(String method, String path, {Map<String, String>? query, Object? body, Duration? timeout}) async {
+    final limit = timeout ?? _timeout;
     final request = http.Request(method, _uri(path, query))..headers.addAll(_headers);
     if (body != null) request.body = jsonEncode(body);
 
     final http.Response response;
     try {
-      final streamed = await _client.send(request).timeout(_timeout);
-      response = await http.Response.fromStream(streamed).timeout(_timeout);
+      final streamed = await _client.send(request).timeout(limit);
+      response = await http.Response.fromStream(streamed).timeout(limit);
     } on TimeoutException {
       throw ApiException('서버 응답이 늦어요. 잠시 후 다시 시도해주세요.', code: 'TIMEOUT');
     } catch (_) {
@@ -802,12 +806,18 @@ class HttpDdipApi implements DdipApi {
 
   @override
   Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async {
-    final json = await _send('POST', '/api/customer/payments/confirm', body: {
+    final json = await _send('POST', '/api/customer/payments/confirm', timeout: _confirmTimeout, body: {
       'paymentKey': paymentKey,
       'orderId': pgOrderId,
       'amount': amount,
     }) as Map<String, dynamic>;
     return _int(json['orderId']);
+  }
+
+  @override
+  Future<bool> isOrderPaid(int orderId) async {
+    final json = await _send('GET', '/api/customer/orders/$orderId') as Map<String, dynamic>;
+    return !_hiddenOrderStatuses.contains(json['status']);
   }
 
   // 결제 안 끝난 주문은 고객 주문 내역에 안 보여 줌 (결제대기·결제 시간 초과)
