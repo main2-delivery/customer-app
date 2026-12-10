@@ -12,6 +12,8 @@ import 'order_tracking_screen.dart';
 /// 토스 결제창에서 돌아온 뒤 결과 화면 (DUDU-71)
 /// - 성공으로 돌아오면 바로 서버에 승인 요청 (토스 결제 세션이 만료되기 전에)
 ///   → 승인되면 주문 추적 화면, 실패하면 이유와 함께 장바구니로 (장바구니는 그대로)
+/// - 승인 응답을 못 받으면(시간 초과·연결 끊김) 실패로 단정하지 않고 주문 상태로 결과를 확인
+///   (서버는 승인을 끝냈는데 앱만 실패로 보이면 결제됨 + 업주에게 주문 도착 + 장바구니 비워짐)
 /// - 실패·취소로 돌아오면 이유만 보여 줌
 class PaymentResultScreen extends StatefulWidget {
   const PaymentResultScreen({super.key, required this.result});
@@ -24,6 +26,7 @@ class PaymentResultScreen extends StatefulWidget {
 
 class _PaymentResultScreenState extends State<PaymentResultScreen> {
   bool _confirming = false;
+  bool _checking = false; // 승인 응답을 못 받아 결제 결과를 확인하는 중
   String? _errorTitle;
   String? _errorMessage;
   bool _started = false;
@@ -59,7 +62,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     } on ApiException catch (e) {
       // 새로고침 등으로 이미 승인된 결제를 다시 확인한 경우 → 성공으로 봄
       if (e.code == 'PAYMENT_ALREADY_DONE' && r.appOrderId != null) {
+        await app.afterPaid(r.appOrderId!);
         if (mounted) _goTracking(r.appOrderId!);
+        return;
+      }
+      // 응답을 못 받음(시간 초과·연결 끊김) 또는 서버가 아직 승인 중 → 결과를 모르는 것이지 실패가 아님
+      if (_resultUnknown(e.code) && r.appOrderId != null) {
+        await _waitForPaid(r.appOrderId!);
         return;
       }
       if (!mounted) return;
@@ -69,6 +78,38 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         _errorMessage = e.message;
       });
     }
+  }
+
+  static bool _resultUnknown(String? code) =>
+      code == 'TIMEOUT' || code == 'NETWORK' || code == 'PAYMENT_IN_PROGRESS';
+
+  /// 주문 상태로 결제 결과 확인: 2초마다, 최대 30초
+  /// 결제됨 → 추적 화면 / 끝까지 결제대기 → 실패가 아니라 "확인되지 않음"으로 안내
+  Future<void> _waitForPaid(int orderId) async {
+    final app = AppScope.of(context).app;
+    setState(() {
+      _confirming = true;
+      _checking = true;
+    });
+    for (var i = 0; i < 15; i++) {
+      try {
+        if (await app.api.isOrderPaid(orderId)) {
+          await app.afterPaid(orderId);
+          if (mounted) _goTracking(orderId);
+          return;
+        }
+      } on ApiException {
+        // 확인 요청도 실패하면 잠시 뒤 다시
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
+    }
+    setState(() {
+      _confirming = false;
+      _checking = false;
+      _errorTitle = '결제가 확인되지 않았어요';
+      _errorMessage = '장바구니는 그대로 있어요. 결제가 됐다면 잠시 뒤 주문 내역에 나타나요.';
+    });
   }
 
   // 홈을 맨 아래에 깔고 추적 화면을 올림 (뒤로 가면 홈)
@@ -101,7 +142,10 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
               if (!error) ...[
                 const CircularProgressIndicator(),
                 const SizedBox(height: 24),
-                Text(_confirming ? '결제를 확인하고 있어요' : '잠시만 기다려 주세요', style: AppText.title),
+                Text(
+                  _checking ? '결제 결과를 확인하고 있어요' : (_confirming ? '결제를 확인하고 있어요' : '잠시만 기다려 주세요'),
+                  style: AppText.title,
+                ),
                 const SizedBox(height: 8),
                 Text('창을 닫지 말아 주세요', style: AppText.caption),
               ] else ...[

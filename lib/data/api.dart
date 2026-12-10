@@ -96,6 +96,9 @@ abstract class DdipApi {
   /// 토스 결제창에서 돌아온 값으로 결제 승인 → 주문 번호 (금액은 서버가 저장값과 비교)
   Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount});
 
+  /// 결제가 끝난 주문인지 (결제대기·결제 시간 초과가 아님). 승인 응답을 못 받았을 때 결과 확인용
+  Future<bool> isOrderPaid(int orderId);
+
   /// 주문 추적 지도 좌표 (가게·배달지). 좌표가 없으면 null → 화면은 가짜 지도
   Future<TrackingPoints?> getTrackingPoints(int orderId);
 
@@ -409,6 +412,12 @@ class MockDdipApi implements DdipApi {
   @override
   Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async =>
       throw ApiException('목 모드에서는 결제창을 쓰지 않아요.');
+
+  @override
+  Future<bool> isOrderPaid(int orderId) async {
+    await _delay(150);
+    return _orders.any((o) => o.orderId == orderId); // 목 모드 주문은 만들 때 바로 접수 대기
+  }
 
   @override
   Future<List<Order>> getOrders() async {

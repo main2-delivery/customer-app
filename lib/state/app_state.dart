@@ -248,11 +248,21 @@ class AppState extends ChangeNotifier {
   /// 토스 결제창에서 돌아온 값으로 승인 → 주문 번호. 서버가 승인 후 장바구니를 비움
   Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async {
     final orderId = await api.confirmPayment(paymentKey: paymentKey, pgOrderId: pgOrderId, amount: amount);
-    orders = await _tryLoad(api.getOrders, orders);
-    await loadOrder(orderId);
-    await cart?.refresh();
-    notifyListeners();
+    await afterPaid(orderId);
     return orderId;
+  }
+
+  /// 결제가 끝난 뒤 목록·상세·장바구니 다시 받기
+  /// 여기서 실패해도 결제는 이미 끝났으므로 에러를 밖으로 던지지 않음 (결제 실패로 보이면 안 됨)
+  Future<void> afterPaid(int orderId) async {
+    try {
+      orders = await _tryLoad(api.getOrders, orders);
+      await loadOrder(orderId);
+      await cart?.refresh();
+    } catch (e) {
+      lastLoadError = '$e';
+    }
+    notifyListeners();
   }
 
   Future<Order> cancelOrder(int orderId) async {
