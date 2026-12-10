@@ -32,7 +32,8 @@ class _StartScreenState extends State<StartScreen> {
     // 결제창에서 막 돌아왔으면 결과를 한 번만 꺼냄 (꺼내면 지워져서 새로고침해도 다시 안 뜸)
     final paymentReturn = PaymentReturn.take();
 
-    final loggedIn = await AppScope.of(context).app.restoreSession();
+    // 결제에서 돌아왔으면 로그인 확인만 하고 바로 승인 화면으로 (목록 불러오기는 승인 뒤에 뒤에서)
+    final loggedIn = await AppScope.of(context).app.restoreSession(loadData: paymentReturn == null);
     if (!mounted) return;
     final Widget next;
     if (!loggedIn) {

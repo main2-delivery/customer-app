@@ -17,27 +17,16 @@ import 'state/push_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 지도 키가 있을 때만 카카오맵을 준비함. 실패하거나 8초 안에 안 끝나도 앱은 시작되고,
-  // 원인은 실행 창(콘솔)에 찍힘. 이때는 지도 대신 가짜 지도가 나옴
-  if (MapConfig.hasKey) {
-    try {
-      await KakaoMapsFlutter.init(
-        MapConfig.nativeKey.isEmpty ? null : MapConfig.nativeKey,
-        webAPIKey: MapConfig.javaScriptKey.isEmpty ? null : MapConfig.javaScriptKey,
-      ).timeout(const Duration(seconds: 8));
-      MapConfig.ready = true;
-    } catch (e) {
-      debugPrint('카카오맵 준비 실패: $e');
-    }
-  }
-
   // 기본은 실제 서버. 서버 없이 화면만 볼 때: flutter run -d chrome --dart-define=USE_MOCK=true
   final DdipApi api = ApiConfig.useMock ? MockDdipApi() : HttpDdipApi();
   final cart = CartController(api);
 
   // 푸시 알림 (안드로이드만, Firebase 값이 없으면 꺼짐)
   final push = PushService(api);
-  await push.init();
+
+  // 카카오맵·Firebase 준비는 서로 상관없어서 동시에 (하나씩 기다리면 두 시간을 더한 만큼 걸림)
+  // 결제창에서 돌아올 때도 앱이 처음부터 다시 켜지므로 여기서 줄인 시간이 결제 확인까지의 시간에 그대로 반영됨
+  await Future.wait([_initKakaoMap(), push.init()]);
 
   final app = AppState(api, cart: cart, push: push);
 
@@ -75,6 +64,21 @@ Future<void> main() async {
       );
     },
   );
+}
+
+/// 지도 키가 있을 때만 카카오맵을 준비함. 실패하거나 8초 안에 안 끝나도 앱은 시작되고,
+/// 원인은 실행 창(콘솔)에 찍힘. 이때는 지도 대신 가짜 지도가 나옴
+Future<void> _initKakaoMap() async {
+  if (!MapConfig.hasKey) return;
+  try {
+    await KakaoMapsFlutter.init(
+      MapConfig.nativeKey.isEmpty ? null : MapConfig.nativeKey,
+      webAPIKey: MapConfig.javaScriptKey.isEmpty ? null : MapConfig.javaScriptKey,
+    ).timeout(const Duration(seconds: 8));
+    MapConfig.ready = true;
+  } catch (e) {
+    debugPrint('카카오맵 준비 실패: $e');
+  }
 }
 
 void _openTracking(AppState app, int orderId) {

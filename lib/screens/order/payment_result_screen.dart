@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
@@ -30,6 +32,14 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   String? _errorTitle;
   String? _errorMessage;
   bool _started = false;
+  bool _loadedRest = false;
+
+  /// 결제가 안 된 경우: 앱 시작 때 미뤄 둔 목록·장바구니 불러오기 (결제가 되면 afterPaid가 함)
+  void _loadRest() {
+    if (_loadedRest) return;
+    _loadedRest = true;
+    unawaited(AppScope.of(context).app.refreshAll());
+  }
 
   @override
   void didChangeDependencies() {
@@ -38,6 +48,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     _started = true;
     final r = widget.result;
     if (!r.success) {
+      _loadRest();
       _errorTitle = r.canceledByUser ? '결제를 취소했어요' : '결제하지 못했어요';
       _errorMessage = r.canceledByUser ? '장바구니는 그대로 있어요. 다시 주문할 수 있어요.' : (r.message ?? '잠시 후 다시 시도해 주세요.');
       return;
@@ -48,6 +59,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   Future<void> _confirm() async {
     final r = widget.result;
     if (r.paymentKey == null || r.pgOrderId == null || r.amount == null) {
+      _loadRest();
       setState(() {
         _errorTitle = '결제 정보가 없어요';
         _errorMessage = '주문서에서 다시 시도해 주세요.';
@@ -62,7 +74,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     } on ApiException catch (e) {
       // 새로고침 등으로 이미 승인된 결제를 다시 확인한 경우 → 성공으로 봄
       if (e.code == 'PAYMENT_ALREADY_DONE' && r.appOrderId != null) {
-        await app.afterPaid(r.appOrderId!);
+        unawaited(app.afterPaid(r.appOrderId!));
         if (mounted) _goTracking(r.appOrderId!);
         return;
       }
@@ -72,6 +84,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         return;
       }
       if (!mounted) return;
+      _loadRest();
       setState(() {
         _confirming = false;
         _errorTitle = '결제 승인에 실패했어요';
@@ -94,7 +107,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     for (var i = 0; i < 15; i++) {
       try {
         if (await app.api.isOrderPaid(orderId)) {
-          await app.afterPaid(orderId);
+          unawaited(app.afterPaid(orderId));
           if (mounted) _goTracking(orderId);
           return;
         }
@@ -104,6 +117,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
       await Future<void>.delayed(const Duration(seconds: 2));
       if (!mounted) return;
     }
+    _loadRest();
     setState(() {
       _confirming = false;
       _checking = false;

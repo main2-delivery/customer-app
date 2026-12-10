@@ -54,12 +54,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// 앱 시작 시: 쿠키가 남아 있으면 그대로 로그인 상태로 (새로고침해도 로그인 유지)
-  Future<bool> restoreSession() async {
+  /// [loadData] false: 로그인 확인만 하고 목록 불러오기는 부르는 쪽이 나중에 (결제창에서 돌아왔을 때 승인을 먼저)
+  Future<bool> restoreSession({bool loadData = true}) async {
     try {
       final me = await api.me();
       if (me == null) return false;
       user = me;
-      await refreshAll();
+      if (loadData) await refreshAll();
       push?.register();
       return true;
     } on ApiException {
@@ -248,17 +249,17 @@ class AppState extends ChangeNotifier {
   /// 토스 결제창에서 돌아온 값으로 승인 → 주문 번호. 서버가 승인 후 장바구니를 비움
   Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async {
     final orderId = await api.confirmPayment(paymentKey: paymentKey, pgOrderId: pgOrderId, amount: amount);
-    await afterPaid(orderId);
+    unawaited(afterPaid(orderId)); // 기다리지 않음: 승인되면 바로 추적 화면으로 (추적 화면은 주문 상세를 따로 받음)
     return orderId;
   }
 
-  /// 결제가 끝난 뒤 목록·상세·장바구니 다시 받기
+  /// 결제가 끝난 뒤 목록·상세·장바구니 다시 받기 (화면 이동을 막지 않게 뒤에서 실행)
+  /// 결제창에서 돌아온 경우 앱 시작 때 미뤄 둔 목록 불러오기(refreshAll)도 여기서 함
   /// 여기서 실패해도 결제는 이미 끝났으므로 에러를 밖으로 던지지 않음 (결제 실패로 보이면 안 됨)
   Future<void> afterPaid(int orderId) async {
     try {
-      orders = await _tryLoad(api.getOrders, orders);
-      await loadOrder(orderId);
-      await cart?.refresh();
+      await refreshAll(); // 주문 목록(방금 결제한 주문 포함)·장바구니(서버가 비움)·카테고리 등
+      await loadOrder(orderId); // 목록 요약으로 덮였을 수 있는 상세를 다시 채움
     } catch (e) {
       lastLoadError = '$e';
     }
