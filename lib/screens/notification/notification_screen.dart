@@ -152,9 +152,15 @@ class _NotificationTile extends StatelessWidget {
     final unread = !item.read;
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: cardShadow,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

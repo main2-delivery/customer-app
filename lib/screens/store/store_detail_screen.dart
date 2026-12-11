@@ -59,6 +59,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     final store = _store;
     final cart = AppScope.of(context).cart;
     return Scaffold(
+      backgroundColor: AppColors.warmBackground,
       appBar: SubAppBar(
         title: store.storeName,
         actions: [
@@ -82,25 +83,29 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         slivers: [
           if (_tab == 0) ...[
             SliverToBoxAdapter(
-              child: SizedBox(height: 180, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
+              child: SizedBox(height: 220, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
             ),
             SliverToBoxAdapter(
-              child: Transform.translate(offset: const Offset(0, -20), child: _StoreHeader(store: store)),
+              child: Transform.translate(offset: const Offset(0, -40), child: _StoreHeader(store: store)),
             ),
           ],
+          if (_tab == 1) const SliverToBoxAdapter(child: SizedBox(height: 16)),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  _TabLabel(label: '메뉴', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
-                  const SizedBox(width: 28),
-                  _TabLabel(label: '리뷰', selected: _tab == 1, onTap: () => setState(() => _tab = 1)),
-                ],
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: AppColors.border.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  children: [
+                    _TabLabel(label: '메뉴', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+                    _TabLabel(label: '리뷰 ${store.reviewCount}', selected: _tab == 1, onTap: () => setState(() => _tab = 1)),
+                  ],
+                ),
               ),
             ),
           ),
-          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
           if (_tab == 0) ...[
             if (!store.isOpen) SliverToBoxAdapter(child: _ClosedNotice(store: store)),
             _buildMenus(store),
@@ -167,7 +172,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
               if (row is String) {
                 return Padding(
                   padding: const EdgeInsets.only(top: 16, bottom: 12),
-                  child: Text(row, style: AppText.subtitle),
+                  child: Text(row, style: AppText.title.copyWith(fontSize: 19)),
                 );
               }
               return Padding(
@@ -203,19 +208,26 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: cardShadow,
+                ),
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   SizedBox(
                     width: 110,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${store.rating}', style: AppText.headline.copyWith(fontSize: 30)),
-                        const SizedBox(height: 16),
+                        Text('${store.rating}', style: AppText.headline.copyWith(fontSize: 34, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 8),
                         StarRow(rating: store.rating, size: 18),
                         const SizedBox(height: 6),
-                        Text('리뷰 ${store.reviewCount}개', style: AppText.small),
+                        Text('리뷰 ${store.reviewCount}개', style: AppText.caption),
                       ],
                     ),
                   ),
@@ -227,13 +239,13 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             child: Row(
                               children: [
-                                SizedBox(width: 24, child: Text('${5 - i}점', style: AppText.small.copyWith(fontSize: 10))),
+                                SizedBox(width: 30, child: Text('${5 - i}점', style: AppText.small)),
                                 Expanded(
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(4),
                                     child: LinearProgressIndicator(
                                       value: dist[i] / maxCount,
-                                      minHeight: 5,
+                                      minHeight: 7,
                                       backgroundColor: AppColors.section,
                                       color: AppColors.primary,
                                     ),
@@ -241,8 +253,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                                 ),
                                 SizedBox(
                                   width: 32,
-                                  child: Text('${dist[i]}', textAlign: TextAlign.right,
-                                      style: AppText.small.copyWith(fontSize: 10)),
+                                  child: Text('${dist[i]}', textAlign: TextAlign.right, style: AppText.small),
                                 ),
                               ],
                             ),
@@ -252,7 +263,8 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              ),
+              const SizedBox(height: 20),
               if (snapshot.hasError) const EmptyView(emoji: '⚠️', message: '리뷰를 불러오지 못했어요.'),
               if (snapshot.hasData && reviews.isEmpty) const EmptyView(emoji: '📝', message: '아직 리뷰가 없어요.'),
               for (final r in reviews) ...[
@@ -274,49 +286,95 @@ class _StoreHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hours = store.openTime.isEmpty ? '영업시간 정보 없음' : '영업시간 ${store.openTime}~${store.closeTime}';
-    final info = store.distanceM > 0 ? '$hours  ·  ${distance(store.distanceM)}' : hours;
+    final hours = store.openTime.isEmpty ? '정보 없음' : '${store.openTime}~${store.closeTime}';
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      decoration: const BoxDecoration(
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      decoration: BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: cardShadowStrong,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(store.storeName, style: AppText.headline),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(store.storeName, style: AppText.headline.copyWith(fontSize: 22, fontWeight: FontWeight.w800))),
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: store.isOpen ? StatusBadge.success(store.statusLabel) : StatusBadge.neutral(store.statusLabel),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
           Row(
             children: [
               const Icon(Icons.star_rounded, size: 18, color: AppColors.star),
               const SizedBox(width: 2),
-              Text('${store.rating}', style: AppText.caption.copyWith(color: AppColors.textPrimary)),
-              Text('  (리뷰 ${store.reviewCount}개) ›', style: AppText.caption),
-              const Spacer(),
-              Text(store.statusLabel,
-                  style: AppText.caption.copyWith(color: store.isOpen ? AppColors.success : AppColors.textSecondary)),
+              Text('${store.rating}', style: AppText.bodyBold),
+              Text('  리뷰 ${store.reviewCount}개', style: AppText.caption),
+              if (store.distanceM > 0) Text('  ·  ${distance(store.distanceM)}', style: AppText.caption),
             ],
           ),
-          const SizedBox(height: 18),
-          CardBox(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text('최소주문 ${won(store.minOrderAmount)}     배달비 ${won(store.deliveryFee)}',
-                        style: AppText.caption.copyWith(color: AppColors.textPrimary)),
-                    if (store.surgeLevel != 'NORMAL') ...[
-                      const SizedBox(width: 6),
-                      DeliveryFeeBadge(level: store.surgeLevel),
-                    ],
-                  ],
+          const SizedBox(height: 16),
+          // 정보 4칸 (2 x 2)
+          Row(
+            children: [
+              Expanded(child: _InfoCell(label: '최소주문', value: won(store.minOrderAmount))),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _InfoCell(
+                  label: '배달비',
+                  value: won(store.deliveryFee),
+                  badge: store.surgeLevel != 'NORMAL' ? DeliveryFeeBadge(level: store.surgeLevel) : null,
                 ),
-                const SizedBox(height: 10),
-                Text(info, style: AppText.caption),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _InfoCell(label: '영업시간', value: hours)),
+              const SizedBox(width: 8),
+              const Expanded(child: _InfoCell(label: '배달', value: '로봇 배달')),
+            ],
+          ),
+          if (store.firstOrderFree) ...[
+            const SizedBox(height: 12),
+            const StatusBadge.primary('첫 주문 배달비 무료'),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 가게 정보 한 칸 (회색 바탕, 위 작은 글자 / 아래 값)
+class _InfoCell extends StatelessWidget {
+  const _InfoCell({required this.label, required this.value, this.badge});
+
+  final String label;
+  final String value;
+  final Widget? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: AppColors.section, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppText.small),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Flexible(child: Text(value, style: AppText.bodyBold, overflow: TextOverflow.ellipsis)),
+              if (badge != null) ...[const SizedBox(width: 4), badge!],
+            ],
           ),
         ],
       ),
@@ -336,7 +394,7 @@ class _ClosedNotice extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: AppColors.section, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
       child: Text('현재 ${store.statusLabel} · 지금은 메뉴를 담을 수 없어요', style: AppText.caption),
     );
   }
@@ -373,16 +431,24 @@ class _TabLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: selected ? AppColors.primary : Colors.transparent, width: 2)),
-        ),
-        child: Text(
-          label,
-          style: AppText.bodyBold.copyWith(color: selected ? AppColors.primary : AppColors.textSecondary),
+    return Expanded(
+      child: Material(
+        color: selected ? AppColors.background : Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: onTap,
+          child: Container(
+            height: 42,
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: AppText.bodyBold.copyWith(
+                color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -405,46 +471,69 @@ class _MenuTile extends StatelessWidget {
             ? store.statusLabel
             : '가격 문의';
     final textColor = disabled ? AppColors.textTertiary : AppColors.textPrimary;
-    return CardBox(
-      onTap: disabled ? null : () => showMenuDetailSheet(context, store: store, menu: menu),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: cardShadow,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: disabled ? null : () => showMenuDetailSheet(context, store: store, menu: menu),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
               children: [
-                if (menu.isRepresentative) ...[
-                  Text('대표', style: AppText.small.copyWith(color: AppColors.primary)),
-                  const SizedBox(height: 4),
-                ],
-                Text(menu.menuName, style: AppText.subtitle.copyWith(color: textColor)),
-                if (menu.description != null && menu.description!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    menu.description!.replaceAll('\n', ' '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(color: disabled ? AppColors.textTertiary : AppColors.textSecondary),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (menu.isRepresentative) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(8)),
+                          child: Text('대표', style: AppText.small.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      Text(menu.menuName, style: AppText.subtitle.copyWith(color: textColor, fontWeight: FontWeight.w700)),
+                      if (menu.description != null && menu.description!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          menu.description!.replaceAll('\n', ' '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption.copyWith(color: disabled ? AppColors.textTertiary : AppColors.textSecondary),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Text(menu.price == null ? '가격 문의' : won(menu.price!), style: AppText.price.copyWith(color: textColor)),
+                          if (disabled) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(color: AppColors.dangerLight, borderRadius: BorderRadius.circular(8)),
+                              child: Text('$reason · 담기 불가', style: AppText.small.copyWith(color: AppColors.danger, fontWeight: FontWeight.w600)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-                const SizedBox(height: 14),
-                Text(menu.price == null ? '가격 문의' : won(menu.price!), style: AppText.price.copyWith(color: textColor)),
+                ),
+                const SizedBox(width: 12),
+                Opacity(
+                  opacity: disabled ? 0.45 : 1,
+                  child: FoodImage(emoji: menu.emoji, imageUrl: menu.imageUrl, width: 88, height: 88, radius: 14),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          if (disabled)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(reason, style: AppText.small.copyWith(color: AppColors.danger)),
-                const SizedBox(height: 24),
-                Text('담기 불가', style: AppText.small),
-              ],
-            )
-          else
-            FoodImage(emoji: menu.emoji, imageUrl: menu.imageUrl, width: 76, height: 76),
-        ],
+        ),
       ),
     );
   }
@@ -459,8 +548,9 @@ class ReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SectionBox(
-      padding: const EdgeInsets.all(16),
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(18), boxShadow: cardShadow),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -477,7 +567,7 @@ class ReviewCard extends StatelessWidget {
           ],
           if (review.menuSummary.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('주문 메뉴 · ${review.menuSummary}', style: AppText.small),
+            Text('주문 메뉴 · ${review.menuSummary}', style: AppText.caption),
           ],
           const SizedBox(height: 12),
           Text(review.body, style: AppText.body),
@@ -486,7 +576,7 @@ class ReviewCard extends StatelessWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: AppColors.section, borderRadius: BorderRadius.circular(12)),
               child: Text('사장님 답글  ${review.reply}', style: AppText.caption),
             ),
           ],

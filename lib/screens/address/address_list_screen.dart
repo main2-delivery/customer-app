@@ -53,7 +53,7 @@ class _AddressCard extends StatelessWidget {
     final app = AppScope.of(context).app;
     final selected = address.isDefault;
     return SectionBox(
-      color: selected ? AppColors.primaryLight : AppColors.section,
+      color: selected ? AppColors.primaryLight : AppColors.background,
       padding: const EdgeInsets.all(18),
       onTap: () => app.setDefaultAddress(address.addressId),
       child: Column(

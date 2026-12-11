@@ -347,7 +347,7 @@ class _Pin extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
             boxShadow: cardShadow,
           ),
-          child: Text(label, style: AppText.small.copyWith(color: AppColors.textPrimary, fontSize: 11)),
+          child: Text(label, style: AppText.small.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
         ),
       ],
     );
@@ -456,21 +456,28 @@ class _TrackingSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          Text(title, style: AppText.title),
-          const SizedBox(height: 10),
+          Text(title, style: AppText.title.copyWith(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
           if (status == OrderStatus.delivering && order.estimatedArrivalAt != null)
             Text('${ampmTime(order.estimatedArrivalAt!)} 도착 예정',
                 style: AppText.headline.copyWith(color: AppColors.primary))
           else if (subtitle != null)
-            Text(subtitle, style: AppText.caption.copyWith(fontSize: 14)),
+            Text(subtitle, style: AppText.body.copyWith(color: AppColors.textSecondary)),
           const SizedBox(height: 24),
           if (!status.isCanceledLike) _StepIndicator(step: status.step, done: status == OrderStatus.delivered),
           const SizedBox(height: 20),
           if (status == OrderStatus.delivering || (status == OrderStatus.cooked && _robot != null)) ...[
             SectionBox(
+              color: AppColors.primaryLight,
               child: Row(
                 children: [
-                  const Text('🤖', style: TextStyle(fontSize: 28)),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: const Text('🤖', style: TextStyle(fontSize: 26)),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -481,7 +488,7 @@ class _TrackingSheet extends StatelessWidget {
                         // 1초마다 이 한 줄만 다시 그림
                         ValueListenableBuilder<TrackingRobot?>(
                           valueListenable: liveRobot,
-                          builder: (context, live, _) => Text(_robotStatusText(live), style: AppText.small),
+                          builder: (context, live, _) => Text(_robotStatusText(live), style: AppText.caption),
                         ),
                       ],
                     ),
@@ -494,15 +501,16 @@ class _TrackingSheet extends StatelessWidget {
           ],
           if (status != OrderStatus.delivered) ...[
             SectionBox(
+              color: AppColors.section,
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(order.storeName, style: AppText.subtitle),
+                        Text(order.storeName, style: AppText.subtitle.copyWith(fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
-                        Text('${order.itemSummary}  ·  ${won(order.totalPrice)}', style: AppText.small),
+                        Text('${order.itemSummary}  ·  ${won(order.totalPrice)}', style: AppText.caption),
                       ],
                     ),
                   ),
@@ -522,10 +530,11 @@ class _TrackingSheet extends StatelessWidget {
           // 시트를 올리면 보이는 영역 (펼침)
           if (status != OrderStatus.delivered) ...[
             SectionBox(
+              color: AppColors.section,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('배달 주소', style: AppText.small),
+                  Text('배달 주소', style: AppText.caption),
                   const SizedBox(height: 6),
                   Text('${order.deliveryAddress} · ${order.deliveryAddressDetail}', style: AppText.body),
                 ],
@@ -534,12 +543,12 @@ class _TrackingSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: Text('주문번호 ${order.orderNo}', style: AppText.small)),
+                Expanded(child: Text('주문번호 ${order.orderNo}', style: AppText.caption)),
                 TextButton(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.orderId)),
                   ),
-                  child: Text('주문 상세 보기 ›', style: AppText.small.copyWith(color: AppColors.textPrimary)),
+                  child: Text('주문 상세 보기 ›', style: AppText.caption.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
                 ),
               ],
             ),
@@ -548,7 +557,7 @@ class _TrackingSheet extends StatelessWidget {
           if (status == OrderStatus.arrived) ...[
             PrimaryButton(label: '보관함 열기', onPressed: onPickup),
             const SizedBox(height: 10),
-            Text('5분 안에 음식을 꺼내주세요', style: AppText.small),
+            Text('5분 안에 음식을 꺼내주세요', style: AppText.caption, textAlign: TextAlign.center),
           ],
           if (status == OrderStatus.delivered)
             Row(
@@ -601,7 +610,7 @@ class _StepIndicator extends StatelessWidget {
     return Column(
       children: [
         SizedBox(
-          height: 16,
+          height: 18,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
@@ -609,14 +618,14 @@ class _StepIndicator extends StatelessWidget {
               return Stack(
                 alignment: Alignment.centerLeft,
                 children: [
-                  Container(height: 3, color: AppColors.border),
-                  Container(height: 3, width: segment * step, color: AppColors.primary),
+                  Container(height: 4, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2))),
+                  Container(height: 4, width: segment * step, decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(2))),
                   for (var i = 0; i < orderSteps.length; i++)
                     Positioned(
-                      left: (segment * i - (i == step ? 7 : 4)).clamp(0, width - 14).toDouble(),
+                      left: (segment * i - (i == step ? 9 : 5)).clamp(0, width - 18).toDouble(),
                       child: Container(
-                        width: i == step ? 14 : 8,
-                        height: i == step ? 14 : 8,
+                        width: i == step ? 18 : 10,
+                        height: i == step ? 18 : 10,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: i <= step ? AppColors.primary : AppColors.border,
@@ -639,9 +648,8 @@ class _StepIndicator extends StatelessWidget {
               Text(
                 orderSteps[i],
                 style: AppText.small.copyWith(
-                  fontSize: 11,
                   color: i <= step ? AppColors.primary : AppColors.textTertiary,
-                  fontWeight: i == step ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: i == step ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
           ],
