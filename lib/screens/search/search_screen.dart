@@ -113,7 +113,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         )
                       : Row(
                           children: [
-                            Expanded(child: Text(categoryName ?? '주변 맛집', style: AppText.title)),
+                            Expanded(child: Text(categoryName ?? '주변 맛집', style: AppText.title.copyWith(fontSize: 21, fontWeight: FontWeight.w800))),
                             IconButton(
                               tooltip: '검색',
                               icon: const Icon(Icons.search, color: AppColors.textPrimary),

@@ -196,7 +196,7 @@ class _AddressConfirmScreenState extends State<AddressConfirmScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
                 child: Text('여기로\n배달', textAlign: TextAlign.center,
-                    style: AppText.small.copyWith(color: Colors.white, fontSize: 10)),
+                    style: AppText.small.copyWith(color: Colors.white, fontWeight: FontWeight.w600)),
               ),
             ),
           ],

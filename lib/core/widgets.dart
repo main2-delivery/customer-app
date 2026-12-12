@@ -22,7 +22,7 @@ class SubAppBar extends StatelessWidget implements PreferredSizeWidget {
         icon: const Icon(Icons.arrow_back_ios_new, size: 20),
         onPressed: () => Navigator.of(context).maybePop(),
       ),
-      title: Text(title, style: AppText.subtitle.copyWith(color: titleColor)),
+      title: Text(title, style: AppText.subtitle.copyWith(color: titleColor, fontWeight: FontWeight.w700)),
       actions: actions,
     );
   }
@@ -51,7 +51,7 @@ class PrimaryButton extends StatelessWidget {
     final Color bg;
     final Color fg;
     if (secondary) {
-      bg = AppColors.section;
+      bg = AppColors.background;
       fg = AppColors.textPrimary;
     } else if (enabled || loading) {
       bg = AppColors.primary;
@@ -65,9 +65,12 @@ class PrimaryButton extends StatelessWidget {
       height: 54,
       child: Material(
         color: bg,
-        borderRadius: BorderRadius.circular(14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: secondary ? const BorderSide(color: AppColors.border) : BorderSide.none,
+        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           onTap: enabled ? onPressed : null,
           child: Center(
             child: loading
@@ -100,10 +103,16 @@ class BottomCta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        boxShadow: [BoxShadow(color: Color(0x12191F28), offset: Offset(0, -4), blurRadius: 16)],
+      ),
+      child: SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -116,16 +125,17 @@ class BottomCta extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
 
-/// 회색 둥근 영역 (피그마 Section Background)
+/// 둥근 영역. 리디자인 후 기본은 흰 카드(연주황 바탕 위), color를 주면 그 색 (그림자 없음)
 class SectionBox extends StatelessWidget {
   const SectionBox({
     super.key,
     required this.child,
-    this.color = AppColors.section,
+    this.color = AppColors.background,
     this.padding = const EdgeInsets.all(16),
     this.onTap,
     this.radius = 16,
@@ -139,13 +149,20 @@ class SectionBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(radius),
-      child: InkWell(
+    final white = color == AppColors.background;
+    return DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        onTap: onTap,
-        child: Padding(padding: padding, child: child),
+        boxShadow: white ? cardShadow : null,
+      ),
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
       ),
     );
   }
@@ -164,13 +181,13 @@ class CardBox extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: cardShadow,
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Padding(padding: padding, child: child),
         ),
@@ -384,7 +401,11 @@ class QuantityStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+        border: background == AppColors.background ? Border.all(color: AppColors.border) : null,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -443,13 +464,13 @@ class AppInput extends StatelessWidget {
     final hasError = errorText != null;
     OutlineInputBorder border(Color color) => OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color, width: hasError ? 1.2 : 0),
+          borderSide: BorderSide(color: color, width: 1.2),
         );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          Text(label!, style: AppText.caption.copyWith(color: AppColors.textPrimary)),
+          Text(label!, style: AppText.bodyBold),
           const SizedBox(height: 8),
         ],
         TextField(
@@ -465,15 +486,15 @@ class AppInput extends StatelessWidget {
             hintText: hint,
             hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
             filled: true,
-            fillColor: AppColors.section,
+            fillColor: AppColors.background,
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 20, color: AppColors.textSecondary),
             suffixIcon: suffix == null ? null : Padding(padding: const EdgeInsets.all(6), child: suffix),
             counterStyle: AppText.small,
-            enabledBorder: hasError ? border(AppColors.danger) : border(Colors.transparent),
+            enabledBorder: hasError ? border(AppColors.danger) : border(AppColors.border),
             focusedBorder: hasError ? border(AppColors.danger) : border(AppColors.primary),
-            border: border(Colors.transparent),
+            border: border(AppColors.border),
           ),
         ),
         if (hasError || helperText != null) ...[
@@ -508,8 +529,8 @@ class ChoiceChipBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = Material(
-      color: selected ? AppColors.primaryLight : AppColors.section,
-      borderRadius: BorderRadius.circular(999),
+      color: selected ? AppColors.primary : AppColors.background,
+      shape: StadiumBorder(side: BorderSide(color: selected ? AppColors.primary : AppColors.border)),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
@@ -523,15 +544,15 @@ class ChoiceChipBox extends StatelessWidget {
                 Icon(
                   selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                   size: 16,
-                  color: selected ? AppColors.primary : AppColors.textTertiary,
+                  color: selected ? Colors.white : AppColors.textTertiary,
                 ),
                 const SizedBox(width: 6),
               ],
               Text(
                 label,
                 style: AppText.caption.copyWith(
-                  color: selected ? AppColors.primary : AppColors.textSecondary,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
             ],
@@ -592,8 +613,14 @@ class EmptyView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 44)),
-            const SizedBox(height: 12),
+            Container(
+              width: 88,
+              height: 88,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
+              child: Text(emoji, style: const TextStyle(fontSize: 40)),
+            ),
+            const SizedBox(height: 16),
             Text(message, textAlign: TextAlign.center, style: AppText.body.copyWith(color: AppColors.textSecondary)),
             if (action != null) ...[const SizedBox(height: 16), action!],
           ],

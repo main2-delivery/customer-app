@@ -81,25 +81,33 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            FoodImage(emoji: menu.emoji, imageUrl: menu.imageUrl, width: double.infinity, height: 180, radius: 16),
+            FoodImage(emoji: menu.emoji, imageUrl: menu.imageUrl, width: double.infinity, height: 200, radius: 20),
             const SizedBox(height: 20),
             if (menu.isRepresentative) ...[
-              Text('인기 메뉴', style: AppText.small.copyWith(color: AppColors.primary)),
-              const SizedBox(height: 4),
+              const StatusBadge.primary('인기 메뉴'),
+              const SizedBox(height: 8),
             ],
-            Text(menu.menuName, style: AppText.headline),
+            Text(menu.menuName, style: AppText.headline.copyWith(fontSize: 22, fontWeight: FontWeight.w800)),
             if (menu.description != null) ...[
               const SizedBox(height: 8),
               Text(menu.description!, style: AppText.body.copyWith(color: AppColors.textSecondary)),
             ],
+            const SizedBox(height: 12),
+            Text(won(price), style: AppText.price.copyWith(fontSize: 20, color: AppColors.primary)),
             const SizedBox(height: 20),
-            Text(won(price), style: AppText.price),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                const Expanded(child: Text('수량', style: AppText.bodyBold)),
-                QuantityStepper(value: _quantity, onChanged: (v) => setState(() => _quantity = v)),
-              ],
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+              decoration: BoxDecoration(color: AppColors.section, borderRadius: BorderRadius.circular(16)),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('수량', style: AppText.bodyBold)),
+                  QuantityStepper(
+                    value: _quantity,
+                    background: AppColors.background,
+                    onChanged: (v) => setState(() => _quantity = v),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 20),
             PrimaryButton(label: '${won(price * _quantity)} 담기', onPressed: _add),

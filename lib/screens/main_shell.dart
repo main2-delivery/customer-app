@@ -72,24 +72,30 @@ class _MainShellState extends State<MainShell> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const _CartBar(), // 장바구니에 뭔가 있으면 어느 탭에서든 보임
-          NavigationBarTheme(
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              boxShadow: [BoxShadow(color: Color(0x0F191F28), offset: Offset(0, -2), blurRadius: 12)],
+            ),
+            child: NavigationBarTheme(
         data: NavigationBarThemeData(
           backgroundColor: AppColors.background,
           indicatorColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           labelTextStyle: WidgetStateProperty.resolveWith(
             (states) => AppText.small.copyWith(
-              color: states.contains(WidgetState.selected) ? AppColors.primary : AppColors.textTertiary,
+              color: states.contains(WidgetState.selected) ? AppColors.primary : AppColors.textSecondary,
+              fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
           iconTheme: WidgetStateProperty.resolveWith(
             (states) => IconThemeData(
-              color: states.contains(WidgetState.selected) ? AppColors.primary : AppColors.textTertiary,
+              color: states.contains(WidgetState.selected) ? AppColors.primary : AppColors.textSecondary,
+              size: 26,
             ),
           ),
         ),
         child: NavigationBar(
-          height: 64,
+          height: 68,
           selectedIndex: _index,
           onDestinationSelected: _select,
           destinations: const [
@@ -101,6 +107,7 @@ class _MainShellState extends State<MainShell> {
             NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '마이'),
           ],
         ),
+          ),
           ),
         ],
       ),
@@ -123,27 +130,35 @@ class _CartBar extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Material(
-            color: AppColors.primary,
-            borderRadius: BorderRadius.circular(14),
+            color: AppColors.textPrimary,
+            borderRadius: BorderRadius.circular(16),
+            elevation: 4,
+            shadowColor: const Color(0x40191F28),
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 child: Row(
                   children: [
-                    const Icon(Icons.shopping_cart_outlined, size: 20, color: Colors.white),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+                      child: Text('${cart.totalCount}', style: AppText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '${store.storeName} · ${cart.totalCount}개',
+                        store.storeName,
                         style: AppText.bodyBold.copyWith(color: Colors.white),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     Text(
-                      '${won(cart.totalAmount)}  장바구니 보기',
-                      style: AppText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                      '${won(cart.totalAmount)}  보기',
+                      style: AppText.bodyBold.copyWith(color: AppColors.primarySoft),
                     ),
                     const Icon(Icons.chevron_right, size: 20, color: Colors.white),
                   ],

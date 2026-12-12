@@ -21,7 +21,7 @@ class FavoriteScreen extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               children: [
-                const Text('찜한 가게', style: AppText.title),
+                Text('찜한 가게', style: AppText.headline.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 Text('또 먹고 싶은 나의 맛집', style: AppText.caption),
                 const SizedBox(height: 20),

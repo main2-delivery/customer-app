@@ -140,7 +140,17 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
             children: [
               const Spacer(),
               if (!error) ...[
-                const CircularProgressIndicator(),
+                Container(
+                  width: 96,
+                  height: 96,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
+                  child: const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: CircularProgressIndicator(strokeWidth: 3.5),
+                  ),
+                ),
                 const SizedBox(height: 24),
                 Text(
                   _checking ? '결제 결과를 확인하고 있어요' : (_confirming ? '결제를 확인하고 있어요' : '잠시만 기다려 주세요'),
@@ -149,11 +159,17 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
                 const SizedBox(height: 8),
                 Text('창을 닫지 말아 주세요', style: AppText.caption),
               ] else ...[
-                Text(widget.result.canceledByUser ? '🛒' : '⚠️', style: const TextStyle(fontSize: 48)),
-                const SizedBox(height: 16),
+                Container(
+                  width: 96,
+                  height: 96,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
+                  child: Text(widget.result.canceledByUser ? '🛒' : '⚠️', style: const TextStyle(fontSize: 44)),
+                ),
+                const SizedBox(height: 20),
                 Text(_errorTitle!, style: AppText.title, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                Text(_errorMessage ?? '', style: AppText.caption, textAlign: TextAlign.center),
+                Text(_errorMessage ?? '', style: AppText.body.copyWith(color: AppColors.textSecondary), textAlign: TextAlign.center),
               ],
               const Spacer(),
               if (error) ...[

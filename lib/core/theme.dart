@@ -8,6 +8,8 @@ class AppColors {
   static const textSecondary = Color(0xFF6B7684);
   static const textTertiary = Color(0xFFB0B8C1);
   static const background = Color(0xFFFFFFFF);
+  static const warmBackground = Color(0xFFFFF7F2); // 홈처럼 주황 헤더가 있는 화면의 바탕
+  static const primarySoft = Color(0xFFFFB08F); // 어두운 배경 위 주황 글자
   static const section = Color(0xFFF7F8FA); // 회색 카드·입력칸 배경
   static const border = Color(0xFFE5E8EB);
   static const success = Color(0xFF12B886);
@@ -37,9 +39,9 @@ class AppText {
   static const bodyBold = TextStyle(
       fontFamily: _family, fontSize: 15, fontWeight: FontWeight.w600, height: 1.45, color: AppColors.textPrimary);
   static const caption = TextStyle(
-      fontFamily: _family, fontSize: 13, fontWeight: FontWeight.w400, height: 1.45, color: AppColors.textSecondary);
+      fontFamily: _family, fontSize: 13.5, fontWeight: FontWeight.w400, height: 1.45, color: AppColors.textSecondary);
   static const small = TextStyle(
-      fontFamily: _family, fontSize: 12, fontWeight: FontWeight.w400, height: 1.4, color: AppColors.textSecondary);
+      fontFamily: _family, fontSize: 12.5, fontWeight: FontWeight.w400, height: 1.4, color: AppColors.textSecondary);
   static const button = TextStyle(
       fontFamily: _family, fontSize: 16, fontWeight: FontWeight.w700, height: 1.4, color: Colors.white);
 }
@@ -49,18 +51,24 @@ const List<BoxShadow> cardShadow = [
   BoxShadow(color: Color(0x0F191F28), offset: Offset(0, 4), blurRadius: 16),
 ];
 
+/// 헤더 위에 떠 있는 카드용 조금 더 진한 그림자
+const List<BoxShadow> cardShadowStrong = [
+  BoxShadow(color: Color(0x14191F28), offset: Offset(0, 8), blurRadius: 24),
+];
+
 ThemeData buildAppTheme() {
   return ThemeData(
     useMaterial3: true,
     fontFamily: 'Noto Sans KR',
-    scaffoldBackgroundColor: AppColors.background,
+    // 리디자인: 화면 바탕은 따뜻한 연주황, 내용은 흰 카드
+    scaffoldBackgroundColor: AppColors.warmBackground,
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,
       primary: AppColors.primary,
       surface: AppColors.background,
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.warmBackground,
       foregroundColor: AppColors.textPrimary,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -68,6 +76,8 @@ ThemeData buildAppTheme() {
       titleSpacing: 0,
       titleTextStyle: AppText.subtitle,
     ),
+    // 앱 전체 기본 아이콘·로딩 색
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: AppColors.primary),
     dividerTheme: const DividerThemeData(color: AppColors.border, thickness: 1, space: 1),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: AppColors.background,

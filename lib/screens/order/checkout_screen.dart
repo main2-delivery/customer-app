@@ -223,55 +223,81 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             builder: (context, _) {
               final address = scope.app.defaultAddress;
               return SectionBox(
-                color: AppColors.primaryLight,
-                child: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(child: Text('배달 주소', style: AppText.small.copyWith(color: AppColors.primary))),
-                        InkWell(
-                          onTap: _paying ? null : () => showAddressSheet(context),
-                          child: Text('변경', style: AppText.small.copyWith(color: AppColors.primary)),
-                        ),
-                      ],
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
+                      child: const Icon(Icons.location_on_outlined, color: AppColors.primary),
                     ),
-                    const SizedBox(height: 6),
-                    Text(address == null ? '배달 주소를 추가해주세요' : '${address.label} · ${address.address}',
-                        style: AppText.bodyBold),
-                    if (address != null) ...[
-                      const SizedBox(height: 4),
-                      Text(address.addressDetail, style: AppText.small),
-                    ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('배달 주소', style: AppText.small.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 2),
+                          Text(address == null ? '배달 주소를 추가해주세요' : '${address.label} · ${address.address}',
+                              style: AppText.bodyBold),
+                          if (address != null && address.addressDetail.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(address.addressDetail, style: AppText.caption),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _paying ? null : () => showAddressSheet(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.textPrimary,
+                        side: const BorderSide(color: AppColors.border),
+                        minimumSize: const Size(52, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: Text('변경', style: AppText.caption.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+                    ),
                   ],
                 ),
               );
             },
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
           const Text('요청사항', style: AppText.subtitle),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           AppInput(hint: '가게  ·  수저는 빼주세요.', controller: _requestStore),
           const SizedBox(height: 10),
           AppInput(hint: '배달  ·  로봇 도착하면 문자 주세요.', controller: _requestRider),
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
           const Text('주문 메뉴', style: AppText.subtitle),
-          const SizedBox(height: 8),
-          Text(store?.storeName ?? '', style: AppText.caption),
-          const SizedBox(height: 8),
-          for (final item in cart.items)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(child: Text('${item.menu.menuName}  ${item.quantity}개', style: AppText.body)),
-                  Text(won(item.itemAmount), style: AppText.price),
-                ],
-              ),
+          const SizedBox(height: 10),
+          SectionBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(store?.storeName ?? '', style: AppText.bodyBold),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
+                for (final item in cart.items)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(item.menu.menuName, style: AppText.body)),
+                        Text('${item.quantity}개', style: AppText.caption),
+                        const SizedBox(width: 12),
+                        Text(won(item.itemAmount), style: AppText.bodyBold),
+                      ],
+                    ),
+                  ),
+              ],
             ),
+          ),
           const SizedBox(height: 24),
           const Text('결제 수단', style: AppText.subtitle),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Row(
             children: [
               ChoiceChipBox(
@@ -293,9 +319,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
           const SizedBox(height: 24),
           const Text('쿠폰', style: AppText.subtitle),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           SectionBox(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             onTap: _paying || _coupons.isEmpty ? null : () => _pickCoupon(cart.menuAmount),
             child: Row(
               children: [
@@ -317,13 +343,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          AmountRow(label: '주문 금액', value: won(cart.menuAmount)),
-          AmountRow(label: '배달비', value: won(cart.deliveryFee)),
-          DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
-          const SizedBox(height: 4),
-          if (discount > 0) AmountRow(label: '쿠폰 할인', value: '-${won(discount)}'),
-          AmountRow(label: '총 결제 금액', value: won(total), emphasize: true),
-          const SizedBox(height: 8),
+          const Text('결제 금액', style: AppText.subtitle),
+          const SizedBox(height: 10),
+          SectionBox(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+            child: Column(
+              children: [
+                AmountRow(label: '주문 금액', value: won(cart.menuAmount)),
+                AmountRow(label: '배달비', value: won(cart.deliveryFee)),
+                DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
+                if (discount > 0) AmountRow(label: '쿠폰 할인', value: '-${won(discount)}'),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider()),
+                AmountRow(label: '총 결제 금액', value: won(total), emphasize: true),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           Text('화면의 금액은 예상 금액이며, 최종 금액은 서버에서 다시 계산돼요.', style: AppText.small),
         ],
       ),
