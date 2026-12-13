@@ -379,6 +379,9 @@ class HttpDdipApi implements DdipApi {
       'page': '$page',
       'size': paged ? '$size' : '50',
       if (categoryId != null) 'categoryId': '$categoryId',
+      // 서버 기본은 추천순(DUDU-38)이라 거리순·별점순은 직접 알려 줌
+      if (sort == 'distance') 'sort': 'DISTANCE',
+      if (sort == 'rating') 'sort': 'RATING',
     }) as List<dynamic>;
 
     var stores = [for (final json in data.cast<Map<String, dynamic>>()) _storeFromList(json)];
@@ -391,8 +394,36 @@ class HttpDdipApi implements DdipApi {
     if (k.isNotEmpty) {
       stores = stores.where((s) => s.storeName.contains(k) || s.categoryName.contains(k)).toList();
     }
-    if (sort == 'rating') stores.sort((a, b) => b.rating.compareTo(a.rating));
     return stores;
+  }
+
+  @override
+  Future<StoreSearchResult> searchStores(String query) async {
+    final data = await _send('GET', '/api/customer/search', query: {'q': query.trim(), 'size': '50'})
+        as Map<String, dynamic>;
+    final stores = <Store>[];
+    final matchedMenus = <int, List<String>>{};
+    for (final item in (data['stores'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>()) {
+      final store = _storeFromList(item['store'] as Map<String, dynamic>);
+      _storeCache[store.storeId] = store;
+      stores.add(store);
+      matchedMenus[store.storeId] = [
+        for (final name in (item['matchedMenus'] as List<dynamic>? ?? const [])) name as String,
+      ];
+    }
+    return StoreSearchResult(
+      stores: stores,
+      matchedMenus: matchedMenus,
+      correctedQuery: data['correctedQuery'] as String?,
+    );
+  }
+
+  @override
+  Future<List<String>> suggest(String query) async {
+    final text = query.trim();
+    if (text.isEmpty) return [];
+    final data = await _send('GET', '/api/customer/search/suggest', query: {'q': text}) as Map<String, dynamic>;
+    return [for (final name in (data['suggestions'] as List<dynamic>? ?? const [])) name as String];
   }
 
   Store _storeFromList(Map<String, dynamic> json) {
