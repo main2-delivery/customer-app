@@ -31,7 +31,7 @@ abstract class DdipApi {
   // 가게·메뉴
   Future<List<StoreCategory>> getCategories();
   /// 거리순·검색어 없음이면 [page] 단위(storePageSize개)로 받음.
-  /// 검색어·별점순은 서버가 지원하지 않아 앱에서 거르고 정렬하므로 page 0에 최대 50개만 받음
+  /// 별점순은 서버가 정렬해서 page 0에 최대 50개. 검색은 [searchStores]를 씀 (DUDU-40)
   Future<List<Store>> getStores({
     int? categoryId,
     String? keyword,
@@ -42,6 +42,12 @@ abstract class DdipApi {
   Future<Store> getStore(int storeId);
   Future<List<Menu>> getMenus(int storeId);
   Future<List<Review>> getStoreReviews(int storeId);
+
+  /// 가게·메뉴 검색 (DUDU-40): 배달 가능 가게 안에서 초성·오타 보정까지
+  Future<StoreSearchResult> searchStores(String query);
+
+  /// 검색어 자동완성 (DUDU-40)
+  Future<List<String>> suggest(String query);
 
   // 주소
   Future<List<Address>> getAddresses();
@@ -219,6 +225,19 @@ class MockDdipApi implements DdipApi {
   Future<List<Menu>> getMenus(int storeId) async {
     await _delay();
     return MockData.menus.where((m) => m.storeId == storeId).toList();
+  }
+
+  @override
+  Future<StoreSearchResult> searchStores(String query) async {
+    final stores = await getStores(keyword: query, size: 50);
+    return StoreSearchResult(stores: stores, matchedMenus: const {});
+  }
+
+  @override
+  Future<List<String>> suggest(String query) async {
+    final k = query.trim();
+    if (k.isEmpty) return [];
+    return MockData.menus.map((m) => m.menuName).where((name) => name.startsWith(k)).toSet().take(10).toList();
   }
 
   @override

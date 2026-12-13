@@ -637,3 +637,12 @@ class MyCoupon {
   /// 실제 할인액 (메뉴 금액을 넘지 않음, 서버와 같은 규칙)
   int discountFor(int menuAmount) => discountAmount < menuAmount ? discountAmount : menuAmount;
 }
+
+/// 가게·메뉴 검색 결과 (DUDU-40)
+class StoreSearchResult {
+  const StoreSearchResult({required this.stores, required this.matchedMenus, this.correctedQuery});
+
+  final List<Store> stores;
+  final Map<int, List<String>> matchedMenus; // 가게 ID → 검색어와 일치한 메뉴 이름
+  final String? correctedQuery; // 오타를 고쳐서 다시 찾았으면 고친 검색어 (예: 치킹 → 치킨)
+}
