@@ -1,14 +1,19 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/category_image.dart';
+import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
 import '../main_shell.dart';
+import '../notification/notification_screen.dart';
 import '../store/store_card.dart';
 
-/// USR-03_홈
+/// USR-03_홈 (리디자인 시안 A: 주황 헤더 + 겹치는 카테고리 카드)
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -18,151 +23,132 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String _sort = 'distance';
-  late Future<List<Store>> _stores;
+
+  // 가게 목록: 처음엔 20개만 받고, 아래로 내리면 다음 20개 (무한 스크롤)
+  final List<Store> _stores = [];
+  int _page = 0;
+  bool _hasMore = true;
+  bool _loading = false;
+  Object? _error;
+  int _generation = 0; // 정렬을 바꾸면 이전 요청 결과는 버리기 위한 번호
+  bool _started = false;
+  int _unread = 0; // 안 읽은 알림 개수 (종 아이콘 숫자)
+
+  // 카테고리 카드가 주황 헤더 위로 겹쳐 올라가는 높이
+  static const _overlap = 48.0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _load();
+    if (!_started) {
+      _started = true;
+      _reload();
+      _loadUnread();
+    }
   }
 
-  void _load() {
-    _stores = AppScope.of(context).api.getStores(sort: _sort);
+  // 안 읽은 알림 개수만 받음 (실패하면 숫자만 안 보임)
+  Future<void> _loadUnread() async {
+    try {
+      final result = await AppScope.of(context).api.getNotifications(size: 1);
+      if (mounted) setState(() => _unread = result.unreadCount);
+    } catch (_) {}
+  }
+
+  // 알림센터를 닫고 돌아오면 숫자 다시 받음
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationScreen()));
+    _loadUnread();
+  }
+
+  void _reload() {
+    _generation++;
+    _stores.clear();
+    _page = 0;
+    _hasMore = true;
+    _loading = false;
+    _error = null;
+    _loadMore();
+  }
+
+  void _changeSort(String sort) {
+    if (_sort == sort) return;
+    setState(() {
+      _sort = sort;
+      _reload();
+    });
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || !_hasMore) return;
+    final api = AppScope.of(context).api;
+    final generation = _generation;
+    _loading = true;
+    try {
+      final next = await api.getStores(sort: _sort, page: _page);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _stores.addAll(next);
+        _page++;
+        // 별점순은 한 번에 받아서 정렬하므로 다음 페이지 없음
+        _hasMore = _sort == 'distance' && next.length == storePageSize;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  // 목록 끝에 가까워지면 다음 페이지
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.extentAfter < 600) _loadMore();
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context).app;
     return Scaffold(
-      body: SafeArea(
+      backgroundColor: AppColors.warmBackground,
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          padding: EdgeInsets.zero,
           children: [
-            // 주소 선택
-            ListenableBuilder(
-              listenable: app,
-              builder: (context, _) {
-                final address = app.defaultAddress;
-                return InkWell(
-                  onTap: () => showAddressSheet(context),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            address == null ? '배달 주소를 설정해주세요' : '${address.label}  ·  ${_short(address.address)}',
-                            style: AppText.subtitle,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const Icon(Icons.keyboard_arrow_down, size: 22),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            // 검색창 → 검색 탭으로
-            SectionBox(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              onTap: () => MainShell.switchTab(context, 1),
-              child: Row(
-                children: [
-                  const Icon(Icons.search, size: 20, color: AppColors.textSecondary),
-                  const SizedBox(width: 8),
-                  Text('오늘은 어떤 메뉴가 당기세요?', style: AppText.body.copyWith(color: AppColors.textTertiary)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            // 카테고리 4 x 2
-            GridView.count(
-              crossAxisCount: 4,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.9,
-              children: [
-                for (final c in app.categories.take(8))
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => MainShell.switchTab(context, 1, categoryId: c.categoryId),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          alignment: Alignment.center,
-                          decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
-                          child: Text(c.emoji, style: const TextStyle(fontSize: 26)),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(c.name, style: AppText.small.copyWith(color: AppColors.textPrimary)),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const _Banner(),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                const Expanded(child: Text('우리 동네 맛집', style: AppText.title)),
-                PopupMenuButton<String>(
-                  initialValue: _sort,
-                  onSelected: (v) => setState(() {
-                    _sort = v;
-                    _load();
-                  }),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'distance', child: Text('거리순')),
-                    PopupMenuItem(value: 'rating', child: Text('별점순')),
-                  ],
-                  child: Row(
-                    children: [
-                      Text(_sort == 'distance' ? '거리순' : '별점순', style: AppText.caption),
-                      const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.textSecondary),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            FutureBuilder<List<Store>>(
-              future: _stores,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  // 예: 기본 배달 주소가 없으면 서버가 가게 목록을 줄 수 없음
-                  return Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      children: [
-                        Text('${snapshot.error}', style: AppText.caption, textAlign: TextAlign.center),
-                        const SizedBox(height: 8),
-                        TextButton(onPressed: () => setState(_load), child: const Text('다시 시도')),
-                      ],
-                    ),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                return Column(
+            _Header(unread: _unread, onBell: _openNotifications, overlap: _overlap),
+            // 헤더 아래 내용 전체를 위로 올려서 카테고리 카드가 헤더에 겹치게 함
+            // (Transform은 자리를 차지하지 않으므로 맨 아래에 overlap만큼 여백이 생김 → 하단 패딩으로 씀)
+            Transform.translate(
+              offset: const Offset(0, -_overlap),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final s in snapshot.data!) ...[
-                      StoreCard(store: s),
-                      const SizedBox(height: 16),
-                    ],
+                    ListenableBuilder(
+                      listenable: app,
+                      builder: (context, _) => _CategoryCard(categories: app.categories),
+                    ),
+                    const SizedBox(height: 20),
+                    const _CouponBanner(),
+                    const SizedBox(height: 28),
+                    Row(
+                      children: [
+                        Expanded(child: Text('우리 동네 맛집', style: AppText.title.copyWith(fontSize: 19))),
+                        _SortChip(label: '거리순', selected: _sort == 'distance', onTap: () => _changeSort('distance')),
+                        const SizedBox(width: 8),
+                        _SortChip(label: '별점순', selected: _sort == 'rating', onTap: () => _changeSort('rating')),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    ..._storeList(),
                   ],
-                );
-              },
+                ),
+              ),
             ),
           ],
         ),
@@ -170,42 +156,465 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  List<Widget> _storeList() {
+    if (_error != null && _stores.isEmpty) {
+      // 예: 기본 배달 주소가 없으면 서버가 가게 목록을 줄 수 없음
+      return [
+        Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            children: [
+              Text('$_error', style: AppText.caption, textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              TextButton(onPressed: () => setState(_reload), child: const Text('다시 시도')),
+            ],
+          ),
+        ),
+      ];
+    }
+    if (_stores.isEmpty && (_loading || _hasMore)) {
+      return const [
+        Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+      ];
+    }
+    if (_stores.isEmpty) {
+      return const [EmptyView(emoji: '🏪', message: '배달 가능한 가게가 없어요.\n배달 주소를 확인해 주세요.')];
+    }
+    return [
+      for (final s in _stores) ...[
+        StoreCard(store: s, showFavorite: true),
+        const SizedBox(height: 16),
+      ],
+      if (_hasMore)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+    ];
+  }
+}
+
+/// 주황 헤더: 주소 + 알림 종 + 인사말 + 검색창
+class _Header extends StatelessWidget {
+  const _Header({required this.unread, required this.onBell, required this.overlap});
+
+  final int unread;
+  final VoidCallback onBell;
+  final double overlap;
+
   /// "서울 마포구 월드컵북로 21" → "월드컵북로 21"
   String _short(String address) {
     final parts = address.split(' ');
     return parts.length > 2 ? parts.sublist(parts.length - 2).join(' ') : address;
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context).app;
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 8, 12, overlap + 24),
+          child: ListenableBuilder(
+            listenable: app,
+            builder: (context, _) {
+              final address = app.defaultAddress;
+              final nickname = app.user?.nickname;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => showAddressSheet(context),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.location_on_outlined, size: 22, color: Colors.white),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    address == null ? '배달 주소를 설정해주세요' : '${address.label} · ${_short(address.address)}',
+                                    style: AppText.subtitle.copyWith(color: Colors.white, fontSize: 16),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const Icon(Icons.keyboard_arrow_down, size: 22, color: Colors.white),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      _NotificationBell(count: unread, onTap: onBell),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      nickname == null || nickname.isEmpty ? '오늘은\n뭐 먹을까요?' : '$nickname님, 오늘은\n뭐 먹을까요?',
+                      style: AppText.headline.copyWith(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.3),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  // 검색창 → 검색 탭으로
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      elevation: 0,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => MainShell.switchTab(context, 1),
+                        child: Container(
+                          height: 50,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: const [
+                              BoxShadow(color: Color(0x2EA03C14), offset: Offset(0, 6), blurRadius: 16),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.search, size: 22, color: AppColors.textSecondary),
+                              const SizedBox(width: 10),
+                              Text('가게나 메뉴를 검색해 보세요',
+                                  style: AppText.body.copyWith(color: AppColors.textTertiary)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
+/// 헤더에 겹쳐 올라가는 흰 카테고리 카드 (2줄, 옆으로 스와이프, 서버 sort_order 순서)
+/// 한 화면에 4개 반쯤 보이게 해서 옆으로 더 있다는 걸 알 수 있게 함
+class _CategoryCard extends StatelessWidget {
+  const _CategoryCard({required this.categories});
+
+  final List<StoreCategory> categories;
+
+  static const _itemWidth = 70.0;
+  static const _itemHeight = 80.0;
+  static const _rowGap = 8.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: cardShadowStrong,
+      ),
+      child: SizedBox(
+        height: 2 * _itemHeight + _rowGap,
+        // 웹(크롬)에서는 기본으로 마우스 드래그 스크롤이 안 돼서 마우스도 허용
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad},
+          ),
+          child: GridView.builder(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          itemCount: categories.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2, // 2줄
+            mainAxisExtent: _itemWidth, // 가로 스크롤이라 main 축 = 칸 너비
+            crossAxisSpacing: _rowGap,
+            mainAxisSpacing: 2,
+          ),
+          itemBuilder: (context, i) {
+            final c = categories[i];
+            return InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => MainShell.switchTab(context, 1, categoryId: c.categoryId),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _CategoryIcon(category: c),
+                  const SizedBox(height: 6),
+                  Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            );
+          },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 거리순 / 별점순 알약 버튼
+class _SortChip extends StatelessWidget {
+  const _SortChip({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.background,
+      shape: StadiumBorder(side: BorderSide(color: selected ? AppColors.primary : AppColors.border)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: AppText.caption.copyWith(
+              color: selected ? Colors.white : AppColors.textSecondary,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// 선착순 쿠폰 배너 (DUDU-41). 진행 중인 이벤트가 없거나 못 불러오면 기존 배너
+class _CouponBanner extends StatefulWidget {
+  const _CouponBanner();
+
+  @override
+  State<_CouponBanner> createState() => _CouponBannerState();
+}
+
+class _CouponBannerState extends State<_CouponBanner> {
+  CouponEvent? _event;
+  bool _started = false;
+  bool _issuing = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final events = await AppScope.of(context).api.getCouponEvents();
+      if (mounted) setState(() => _event = events.isEmpty ? null : events.first);
+    } catch (_) {
+      // 배너는 부가 기능이라 실패하면 기존 배너만 보여 줌
+    }
+  }
+
+  Future<void> _issue() async {
+    final event = _event;
+    if (event == null || _issuing || event.issued || event.soldOut) return;
+    setState(() => _issuing = true);
+    try {
+      await AppScope.of(context).api.issueCoupon(event.eventId);
+      if (!mounted) return;
+      setState(() => _event = event.copyWith(issued: true, remaining: event.remaining - 1));
+      showToast(context, '쿠폰을 받았어요! 마이 > 쿠폰함에서 확인할 수 있어요.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'COUPON_ALREADY_ISSUED') {
+        setState(() => _event = event.copyWith(issued: true));
+      } else if (e.code == 'COUPON_SOLD_OUT') {
+        setState(() => _event = event.copyWith(remaining: 0));
+      }
+      showToast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _issuing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = _event;
+    if (event == null) return const _Banner();
+    final String buttonLabel;
+    if (event.issued) {
+      buttonLabel = '받았어요';
+    } else if (event.soldOut) {
+      buttonLabel = '마감';
+    } else {
+      buttonLabel = '받기';
+    }
+    final active = !event.issued && !event.soldOut;
+    return _DarkBanner(
+      label: event.soldOut ? '선착순 쿠폰 · 마감' : '선착순 ${comma(event.totalQuantity)}장 · 남은 ${comma(event.remaining)}장',
+      title: '${won(event.discountAmount)} 할인 쿠폰',
+      sub: '${won(event.minOrderAmount)} 이상 주문 시',
+      trailing: SizedBox(
+        height: 48,
+        child: FilledButton(
+          onPressed: active && !_issuing ? _issue : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: Colors.white.withValues(alpha: 0.16),
+            disabledForegroundColor: Colors.white70,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          child: _issuing
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : Text(buttonLabel, style: AppText.button),
+        ),
+      ),
+    );
+  }
+}
+
+// 진행 중인 쿠폰 이벤트가 없을 때 보여 주는 기본 배너
 class _Banner extends StatelessWidget {
   const _Banner();
 
   @override
   Widget build(BuildContext context) {
+    return const _DarkBanner(
+      label: '맛있는 첫 만남',
+      title: '첫 주문 배달비 0원',
+      sub: '로봇이 문 앞까지 배달해 드려요',
+      trailing: FoodImage(emoji: '🍛', width: 64, height: 64, radius: 32),
+    );
+  }
+}
+
+/// 진한 남색 띠 배너 (쿠폰 / 기본 배너 공통)
+class _DarkBanner extends StatelessWidget {
+  const _DarkBanner({required this.label, required this.title, required this.sub, required this.trailing});
+
+  final String label;
+  final String title;
+  final String sub;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      height: 84,
-      padding: const EdgeInsets.only(left: 18),
+      padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8F57)]),
+        color: AppColors.textPrimary,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         children: [
           Expanded(
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('맛있는 첫 만남', style: AppText.small.copyWith(color: Colors.white)),
+                Text(label, style: AppText.caption.copyWith(color: AppColors.primarySoft, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(title, style: AppText.title.copyWith(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 2),
-                Text('첫 주문 배달비 0원', style: AppText.title.copyWith(color: Colors.white)),
+                Text(sub, style: AppText.caption.copyWith(color: AppColors.textTertiary)),
               ],
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: FoodImage(emoji: '🍛', width: 80, height: 68, radius: 40),
-          ),
+          const SizedBox(width: 12),
+          trailing,
+        ],
+      ),
+    );
+  }
+}
+
+// 카테고리 그림 (그림 파일이 없거나 못 읽으면 이모지로 대신 보여 줌)
+class _CategoryIcon extends StatelessWidget {
+  const _CategoryIcon({required this.category});
+
+  final StoreCategory category;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: 48,
+      height: 48,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(18)),
+      child: Text(category.emoji, style: const TextStyle(fontSize: 26)),
+    );
+    final path = categoryImage(category.name);
+    if (path == null) return fallback;
+    return Image.asset(
+      path,
+      width: 50,
+      height: 50,
+      fit: BoxFit.contain,
+      errorBuilder: (context, error, stack) => fallback,
+    );
+  }
+}
+
+// 오른쪽 위 알림 종 (안 읽은 알림이 있으면 숫자)
+class _NotificationBell extends StatelessWidget {
+  const _NotificationBell({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      tooltip: '알림',
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.white.withValues(alpha: 0.18),
+        fixedSize: const Size(44, 44),
+      ),
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Icon(Icons.notifications_none, size: 24, color: Colors.white),
+          if (count > 0)
+            Positioned(
+              right: -6,
+              top: -6,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.textPrimary,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: AppColors.primary, width: 1.5),
+                ),
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
         ],
       ),
     );

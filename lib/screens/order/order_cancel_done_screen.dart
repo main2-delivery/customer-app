@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/models.dart';
+import 'refund_status_card.dart';
 
 /// USR-09_주문취소_완료
 class OrderCancelDoneScreen extends StatelessWidget {
@@ -34,21 +34,7 @@ class OrderCancelDoneScreen extends StatelessWidget {
             const SizedBox(height: 8),
             Text('다음에 더 맛있는 한 끼로 만나요.', style: AppText.body.copyWith(color: AppColors.textSecondary)),
             const SizedBox(height: 36),
-            CardBox(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('환불 예정 금액', style: AppText.caption),
-                  const SizedBox(height: 8),
-                  Text(won(order.totalPrice), style: AppText.price.copyWith(color: AppColors.primary)),
-                  const SizedBox(height: 24),
-                  Text('결제 수단 · ${order.paymentLabel}', style: AppText.small.copyWith(color: AppColors.textPrimary)),
-                  const SizedBox(height: 12),
-                  Text('환불은 결제 수단에 따라\n영업일 기준 3~5일 걸릴 수 있어요.', style: AppText.small),
-                ],
-              ),
-            ),
+            RefundStatusCard(order: order), // 서버의 실제 환불 상태 (DUDU-103)
             const SizedBox(height: 24),
             Text('주문번호 ${order.orderNo}', style: AppText.small),
           ],

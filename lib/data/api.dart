@@ -4,6 +4,9 @@ import 'dart:math';
 import 'mock_data.dart';
 import 'models.dart';
 
+/// 가게 목록 한 번에 받는 개수 (홈 무한 스크롤)
+const storePageSize = 20;
+
 /// 서버 API 인터페이스
 /// - HttpDdipApi: 실제 백엔드 (http_api.dart)
 /// - MockDdipApi: 서버 없이 화면만 볼 때 (flutter run --dart-define=USE_MOCK=true)
@@ -27,7 +30,15 @@ abstract class DdipApi {
 
   // 가게·메뉴
   Future<List<StoreCategory>> getCategories();
-  Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'});
+  /// 거리순·검색어 없음이면 [page] 단위(storePageSize개)로 받음.
+  /// 검색어·별점순은 서버가 지원하지 않아 앱에서 거르고 정렬하므로 page 0에 최대 50개만 받음
+  Future<List<Store>> getStores({
+    int? categoryId,
+    String? keyword,
+    String sort = 'distance',
+    int page = 0,
+    int size = storePageSize,
+  });
   Future<Store> getStore(int storeId);
   Future<List<Menu>> getMenus(int storeId);
   Future<List<Review>> getStoreReviews(int storeId);
@@ -35,11 +46,23 @@ abstract class DdipApi {
   // 주소
   Future<List<Address>> getAddresses();
   Future<List<AddressSearchResult>> searchAddress(String keyword);
+
+  /// 현재 위치(위도·경도)로 주소 한 건 찾기 (못 찾으면 ApiException)
+  Future<AddressSearchResult> reverseGeocode(double lat, double lng);
   Future<Address> addAddress({
     required String label,
     required String address,
     required String detail,
     String? jibun,
+    double? lat,
+    double? lng,
+  });
+  /// 저장된 주소 수정 (내 주소만). 기본 주소 여부는 바뀌지 않음
+  Future<Address> updateAddress(
+    int addressId, {
+    required String label,
+    required String address,
+    required String detail,
     double? lat,
     double? lng,
   });
@@ -54,7 +77,8 @@ abstract class DdipApi {
   Future<void> clearCart();
 
   // 주문
-  Future<Order> createOrder({
+  /// 주문 생성 = 결제 준비. 실제 서버는 결제대기 주문과 토스 결제창 값을 돌려줌 (DUDU-71)
+  Future<CheckoutResult> createOrder({
     required String orderKey,
     required Store store,
     required List<CartItem> items,
@@ -62,17 +86,55 @@ abstract class DdipApi {
     required String paymentMethod,
     String? requestStore,
     String? requestRider,
+    int? expectedDeliveryFee,
+    int? couponId,
   });
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
   Future<Order> cancelOrder(int orderId);
 
-  /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
-  Stream<OrderStatusEvent> watchOrder(int orderId);
+  /// 토스 결제창에서 돌아온 값으로 결제 승인 → 주문 번호 (금액은 서버가 저장값과 비교)
+  Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount});
 
-  // 리뷰
+  /// 결제가 끝난 주문인지 (결제대기·결제 시간 초과가 아님). 승인 응답을 못 받았을 때 결과 확인용
+  Future<bool> isOrderPaid(int orderId);
+
+  /// 주문 추적 지도 좌표 (가게·배달지). 좌표가 없으면 null → 화면은 가짜 지도
+  Future<TrackingPoints?> getTrackingPoints(int orderId);
+
+  /// 주문의 결제·환불 내역. 결제 기록이 없는 옛날 주문이면 null
+  Future<PaymentDetail?> getPayment(int orderId);
+
+  /// 주문 상태 실시간 구독 (SSE, DUDU-35). 구독하면 현재 상태부터 옴. 구독을 취소하면 연결도 끊김
+  /// 주문 상태 SSE. 같은 연결로 오는 로봇 위치(robot-location, 1초마다)는 onRobot으로 (DUDU-81)
+  Stream<OrderStatusEvent> watchOrder(int orderId, {void Function(int orderId, TrackingRobot robot)? onRobot});
+
+  // 선착순 쿠폰 (DUDU-41)
+  /// 진행 중인 이벤트 (남은 수량·내가 받았는지)
+  Future<List<CouponEvent>> getCouponEvents();
+  /// 쿠폰 받기. 이미 받았으면 409 COUPON_ALREADY_ISSUED, 소진이면 410 COUPON_SOLD_OUT
+  Future<MyCoupon> issueCoupon(int eventId);
+  /// 내 쿠폰함 (쓸 수 있는 것 먼저)
+  Future<List<MyCoupon>> getMyCoupons();
+
+  // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
+  Future<List<Store>> getFavorites();
+  Future<void> addFavorite(int storeId);
+  Future<void> removeFavorite(int storeId);
+
+  // 리뷰 (DUDU-28·82)
   Future<List<Review>> getMyReviews();
   Future<Review> writeReview({required Order order, required int rating, required String body, required String nickname});
+  Future<void> updateReview({required int reviewId, required int rating, required String body});
+  Future<void> deleteReview(int reviewId);
+
+  // 알림센터 (DUDU-93)
+  Future<NotificationPage> getNotifications({int page = 0, int size = 20});
+  Future<void> markNotificationRead(int notificationId);
+
+  /// 푸시 받을 기기 토큰 등록 (로그인 후) · 해제 (로그아웃 전)
+  Future<void> registerDevice(String fcmToken);
+  Future<void> unregisterDevice(String fcmToken);
 }
 
 class MockDdipApi implements DdipApi {
@@ -127,8 +189,15 @@ class MockDdipApi implements DdipApi {
   Future<List<StoreCategory>> getCategories() async => MockData.categories;
 
   @override
-  Future<List<Store>> getStores({int? categoryId, String? keyword, String sort = 'distance'}) async {
+  Future<List<Store>> getStores({
+    int? categoryId,
+    String? keyword,
+    String sort = 'distance',
+    int page = 0,
+    int size = storePageSize,
+  }) async {
     await _delay();
+    if (page > 0) return []; // 목은 첫 페이지에 다 줌
     var list = MockData.stores.where((s) {
       if (categoryId != null && s.categoryId != categoryId) return false;
       if (keyword != null && keyword.trim().isNotEmpty) {
@@ -175,6 +244,12 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
+  Future<AddressSearchResult> reverseGeocode(double lat, double lng) async {
+    await _delay();
+    return MockData.searchResults.first;
+  }
+
+  @override
   Future<Address> addAddress({
     required String label,
     required String address,
@@ -191,6 +266,8 @@ class MockDdipApi implements DdipApi {
       address: address,
       addressDetail: detail,
       jibun: jibun,
+      lat: lat,
+      lng: lng,
       isDefault: isFirst,
     );
     _addresses.add(created);
@@ -198,8 +275,36 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
+  Future<Address> updateAddress(
+    int addressId, {
+    required String label,
+    required String address,
+    required String detail,
+    double? lat,
+    double? lng,
+  }) async {
+    await _delay();
+    final index = _addresses.indexWhere((a) => a.addressId == addressId);
+    if (index < 0) throw ApiException('주소를 찾을 수 없어요');
+    final old = _addresses[index];
+    final updated = Address(
+      addressId: addressId,
+      label: label,
+      address: address,
+      addressDetail: detail,
+      lat: lat ?? old.lat,
+      lng: lng ?? old.lng,
+      isDefault: old.isDefault,
+    );
+    _addresses[index] = updated;
+    return updated;
+  }
+
+  @override
   Future<void> deleteAddress(int addressId) async {
     await _delay(150);
+    // 서버와 같은 규칙: 마지막 1개는 삭제할 수 없음
+    if (_addresses.length <= 1) throw ApiException('배달 주소는 최소 1개 있어야 해요');
     final wasDefault = _addresses.any((a) => a.addressId == addressId && a.isDefault);
     _addresses.removeWhere((a) => a.addressId == addressId);
     if (wasDefault && _addresses.isNotEmpty) {
@@ -218,7 +323,7 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
-  Future<Order> createOrder({
+  Future<CheckoutResult> createOrder({
     required String orderKey,
     required Store store,
     required List<CartItem> items,
@@ -226,12 +331,14 @@ class MockDdipApi implements DdipApi {
     required String paymentMethod,
     String? requestStore,
     String? requestRider,
+    int? expectedDeliveryFee,
+    int? couponId,
   }) async {
     await _delay(1500);
 
     // 같은 orderKey로 다시 오면 기존 주문 반환 (DUDU-33 멱등성)
     for (final o in _orders) {
-      if (o.orderKey == orderKey) return o;
+      if (o.orderKey == orderKey) return CheckoutResult(orderId: o.orderId, needsPayment: false, order: o);
     }
 
     // 서버가 다시 계산하는 금액 (앱이 보낸 금액은 믿지 않음)
@@ -246,6 +353,20 @@ class MockDdipApi implements DdipApi {
     if (!store.isOpen) throw ApiException('지금은 주문할 수 없는 가게예요.', code: 'STORE_CLOSED');
     if (menuAmount < store.minOrderAmount) {
       throw ApiException('최소 주문 금액을 채워주세요.', code: 'MIN_ORDER_AMOUNT');
+    }
+
+    // 쿠폰 (DUDU-41): 서버와 같은 검증 → 할인은 메뉴 금액을 넘지 않음
+    var discountAmount = 0;
+    if (couponId != null) {
+      final index = _myCoupons.indexWhere((c) => c.couponId == couponId);
+      if (index < 0) throw ApiException('쿠폰을 찾을 수 없습니다.', code: 'COUPON_NOT_FOUND');
+      final coupon = _myCoupons[index];
+      if (!coupon.usable) throw ApiException('사용할 수 없는 쿠폰입니다. (이미 사용했거나 만료됨)', code: 'COUPON_NOT_USABLE');
+      if (menuAmount < coupon.minOrderAmount) {
+        throw ApiException('쿠폰 최소 주문금액을 채우지 못했습니다.', code: 'COUPON_MIN_ORDER_NOT_MET');
+      }
+      discountAmount = coupon.discountFor(menuAmount);
+      _myCoupons[index] = _usedCopy(coupon);
     }
 
     final now = DateTime.now();
@@ -279,11 +400,23 @@ class MockDdipApi implements DdipApi {
       requestRider: requestRider,
       estimatedArrivalAt: now.add(const Duration(minutes: 35)),
       remainingMeters: store.distanceM + 500,
+      discountAmount: discountAmount,
     );
     _orders.insert(0, order);
     _cartQuantities.clear(); // 서버도 주문이 저장되면 장바구니를 비움
     _cartStoreId = null;
-    return order;
+    // 목 모드는 결제창 없이 바로 접수 대기
+    return CheckoutResult(orderId: order.orderId, needsPayment: false, order: order);
+  }
+
+  @override
+  Future<int> confirmPayment({required String paymentKey, required String pgOrderId, required int amount}) async =>
+      throw ApiException('목 모드에서는 결제창을 쓰지 않아요.');
+
+  @override
+  Future<bool> isOrderPaid(int orderId) async {
+    await _delay(150);
+    return _orders.any((o) => o.orderId == orderId); // 목 모드 주문은 만들 때 바로 접수 대기
   }
 
   @override
@@ -307,6 +440,28 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
+  Future<TrackingPoints?> getTrackingPoints(int orderId) async => null; // 목: 가짜 지도로 보여 줌
+
+  @override
+  Future<PaymentDetail?> getPayment(int orderId) async {
+    await _delay(150);
+    final index = _orders.indexWhere((o) => o.orderId == orderId);
+    if (index < 0) return null;
+    final order = _orders[index];
+    final refunded = order.status.isCanceledLike; // 목: 취소·거절되면 바로 환불 완료
+    return PaymentDetail(
+      paymentStatus: refunded ? 'CANCELED' : 'DONE',
+      amount: order.totalPrice,
+      refundedAmount: refunded ? order.totalPrice : 0,
+      refundInProgress: false,
+      method: order.paymentLabel,
+      refunds: refunded
+          ? [RefundRecord(amount: order.totalPrice, reason: '고객 취소', status: 'DONE', canceledAt: DateTime.now())]
+          : const [],
+    );
+  }
+
+  @override
   Future<Order> getOrder(int orderId) async {
     await _delay(150);
     final index = _orders.indexWhere((o) => o.orderId == orderId);
@@ -316,7 +471,7 @@ class MockDdipApi implements DdipApi {
 
   /// 목: 6초마다 다음 단계로 (접수 대기 → 접수 → 조리 중 → 조리 완료 → 배달 중 → 도착)
   @override
-  Stream<OrderStatusEvent> watchOrder(int orderId) {
+  Stream<OrderStatusEvent> watchOrder(int orderId, {void Function(int orderId, TrackingRobot robot)? onRobot}) {
     const flow = [
       OrderStatus.pending,
       OrderStatus.accepted,
@@ -466,6 +621,84 @@ class MockDdipApi implements DdipApi {
     return updated;
   }
 
+  // ---------- 선착순 쿠폰 (목, DUDU-41) ----------
+  final List<MyCoupon> _myCoupons = [];
+  var _mockEvent = CouponEvent(
+    eventId: 1,
+    name: '점심 선착순 3,000원',
+    discountAmount: 3000,
+    minOrderAmount: 15000,
+    totalQuantity: 100,
+    remaining: 37,
+    issued: false,
+    endsAt: DateTime.now().add(const Duration(days: 7)),
+  );
+
+  MyCoupon _usedCopy(MyCoupon c) => MyCoupon(
+        couponId: c.couponId,
+        name: c.name,
+        discountAmount: c.discountAmount,
+        minOrderAmount: c.minOrderAmount,
+        status: 'USED',
+        expiresAt: c.expiresAt,
+        usable: false,
+      );
+
+  @override
+  Future<List<CouponEvent>> getCouponEvents() async {
+    await _delay(150);
+    return [_mockEvent];
+  }
+
+  @override
+  Future<MyCoupon> issueCoupon(int eventId) async {
+    await _delay(300);
+    if (_mockEvent.issued) throw ApiException('이미 받은 쿠폰입니다.', code: 'COUPON_ALREADY_ISSUED');
+    if (_mockEvent.soldOut) throw ApiException('쿠폰이 모두 소진되었습니다.', code: 'COUPON_SOLD_OUT');
+    _mockEvent = _mockEvent.copyWith(remaining: _mockEvent.remaining - 1, issued: true);
+    final coupon = MyCoupon(
+      couponId: _myCoupons.length + 1,
+      name: _mockEvent.name,
+      discountAmount: _mockEvent.discountAmount,
+      minOrderAmount: _mockEvent.minOrderAmount,
+      status: 'ISSUED',
+      expiresAt: DateTime.now().add(const Duration(days: 7)),
+      usable: true,
+    );
+    _myCoupons.insert(0, coupon);
+    return coupon;
+  }
+
+  @override
+  Future<List<MyCoupon>> getMyCoupons() async {
+    await _delay(150);
+    return [..._myCoupons.where((c) => c.usable), ..._myCoupons.where((c) => !c.usable)];
+  }
+
+  // ---------- 찜 (목) ----------
+  final List<int> _favoriteIds = []; // 최신이 앞
+
+  @override
+  Future<List<Store>> getFavorites() async {
+    await _delay(150);
+    return [for (final id in _favoriteIds) MockData.stores.firstWhere((s) => s.storeId == id)];
+  }
+
+  @override
+  Future<void> addFavorite(int storeId) async {
+    await _delay(100);
+    if (!MockData.stores.any((s) => s.storeId == storeId)) {
+      throw ApiException('가게를 찾을 수 없습니다.', code: 'FAVORITE_STORE_NOT_FOUND');
+    }
+    if (!_favoriteIds.contains(storeId)) _favoriteIds.insert(0, storeId);
+  }
+
+  @override
+  Future<void> removeFavorite(int storeId) async {
+    await _delay(100);
+    _favoriteIds.remove(storeId);
+  }
+
   @override
   Future<List<Review>> getMyReviews() async {
     await _delay();
@@ -491,6 +724,78 @@ class MockDdipApi implements DdipApi {
     if (index >= 0) _orders[index] = _orders[index].copyWith(reviewed: true);
     return review;
   }
+
+  @override
+  Future<void> updateReview({required int reviewId, required int rating, required String body}) async {
+    await _delay();
+    final index = _myReviews.indexWhere((r) => r.reviewId == reviewId);
+    if (index < 0) return;
+    final old = _myReviews[index];
+    _myReviews[index] = Review(
+      reviewId: old.reviewId,
+      storeId: old.storeId,
+      storeName: old.storeName,
+      nickname: old.nickname,
+      rating: rating.toDouble(),
+      body: body,
+      menuSummary: old.menuSummary,
+      createdAt: old.createdAt,
+      orderId: old.orderId,
+      reply: old.reply,
+    );
+  }
+
+  @override
+  Future<void> deleteReview(int reviewId) async {
+    await _delay();
+    _myReviews.removeWhere((r) => r.reviewId == reviewId);
+  }
+
+  // 알림센터: 목 주문 첫 번째 기준으로 알림 두 개
+  late final List<AppNotification> _notifications = [
+    AppNotification(
+      notificationId: 2,
+      orderId: MockData.orders.first.orderId,
+      status: 'COOKED',
+      title: '음식이 다 됐어요',
+      body: '${MockData.orders.first.storeName} · 곧 배달을 시작해요',
+      read: false,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+    ),
+    AppNotification(
+      notificationId: 1,
+      orderId: MockData.orders.first.orderId,
+      status: 'ACCEPTED',
+      title: '주문이 접수됐어요',
+      body: '${MockData.orders.first.storeName} · 약 20분 뒤 조리 완료',
+      read: true,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 25)),
+    ),
+  ];
+
+  @override
+  Future<NotificationPage> getNotifications({int page = 0, int size = 20}) async {
+    await _delay();
+    var unread = 0;
+    for (final n in _notifications) {
+      if (!n.read) unread++;
+    }
+    return NotificationPage(items: page == 0 ? List.of(_notifications) : const [], unreadCount: unread, hasNext: false);
+  }
+
+  @override
+  Future<void> markNotificationRead(int notificationId) async {
+    await _delay(100);
+    final index = _notifications.indexWhere((n) => n.notificationId == notificationId);
+    if (index >= 0) _notifications[index] = _notifications[index].copyWith(read: true);
+  }
+
+  // 목에서는 푸시를 보내지 않으므로 기기 등록은 아무것도 안 함
+  @override
+  Future<void> registerDevice(String fcmToken) async {}
+
+  @override
+  Future<void> unregisterDevice(String fcmToken) async {}
 }
 
 class ApiException implements Exception {

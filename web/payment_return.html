@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>띱 결제 확인 중</title>
+</head>
+<body>
+  <!--
+    토스 결제창 successUrl / failUrl 이 돌아오는 곳 (DUDU-71)
+    결과(paymentKey·orderId·amount 또는 code·message)를 sessionStorage에 한 번만 넘기고
+    깨끗한 앱 주소로 이동 → 앱 주소에 결제 결과가 안 남아서 새로고침해도 승인 요청이 다시 안 나감
+  -->
+  <script>
+    try {
+      sessionStorage.setItem('ddip_payment_return', location.search);
+    } catch (e) {
+      // 저장소를 못 쓰면 앱은 결과 없이 시작 (결제대기 주문은 나중에 정리됨)
+    }
+    location.replace(location.origin + '/');
+  </script>
+</body>
+</html>

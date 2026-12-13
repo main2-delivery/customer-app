@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -20,7 +22,7 @@ class SubAppBar extends StatelessWidget implements PreferredSizeWidget {
         icon: const Icon(Icons.arrow_back_ios_new, size: 20),
         onPressed: () => Navigator.of(context).maybePop(),
       ),
-      title: Text(title, style: AppText.subtitle.copyWith(color: titleColor)),
+      title: Text(title, style: AppText.subtitle.copyWith(color: titleColor, fontWeight: FontWeight.w700)),
       actions: actions,
     );
   }
@@ -49,7 +51,7 @@ class PrimaryButton extends StatelessWidget {
     final Color bg;
     final Color fg;
     if (secondary) {
-      bg = AppColors.section;
+      bg = AppColors.background;
       fg = AppColors.textPrimary;
     } else if (enabled || loading) {
       bg = AppColors.primary;
@@ -63,9 +65,12 @@ class PrimaryButton extends StatelessWidget {
       height: 54,
       child: Material(
         color: bg,
-        borderRadius: BorderRadius.circular(14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: secondary ? const BorderSide(color: AppColors.border) : BorderSide.none,
+        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           onTap: enabled ? onPressed : null,
           child: Center(
             child: loading
@@ -98,10 +103,16 @@ class BottomCta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        boxShadow: [BoxShadow(color: Color(0x12191F28), offset: Offset(0, -4), blurRadius: 16)],
+      ),
+      child: SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,16 +125,17 @@ class BottomCta extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
 
-/// 회색 둥근 영역 (피그마 Section Background)
+/// 둥근 영역. 리디자인 후 기본은 흰 카드(연주황 바탕 위), color를 주면 그 색 (그림자 없음)
 class SectionBox extends StatelessWidget {
   const SectionBox({
     super.key,
     required this.child,
-    this.color = AppColors.section,
+    this.color = AppColors.background,
     this.padding = const EdgeInsets.all(16),
     this.onTap,
     this.radius = 16,
@@ -137,13 +149,20 @@ class SectionBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(radius),
-      child: InkWell(
+    final white = color == AppColors.background;
+    return DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        onTap: onTap,
-        child: Padding(padding: padding, child: child),
+        boxShadow: white ? cardShadow : null,
+      ),
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
       ),
     );
   }
@@ -162,13 +181,13 @@ class CardBox extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: cardShadow,
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Padding(padding: padding, child: child),
         ),
@@ -177,11 +196,12 @@ class CardBox extends StatelessWidget {
   }
 }
 
-/// 음식 사진 자리 (실제 이미지가 생기면 Image.network로 교체)
+/// 음식 사진. [imageUrl]이 있으면 실제 사진, 없거나 못 불러오면 이모지 자리 표시
 class FoodImage extends StatelessWidget {
   const FoodImage({
     super.key,
     required this.emoji,
+    this.imageUrl,
     this.width,
     this.height,
     this.radius = 12,
@@ -189,13 +209,87 @@ class FoodImage extends StatelessWidget {
   });
 
   final String emoji;
+  final String? imageUrl;
   final double? width;
   final double? height;
   final double radius;
   final bool grayscale;
 
+  // 네이버 지도 사진 서버. 주소 뒤에 ?type=f240_240을 붙이면 240px 작은 사진을 줌
+  // (메뉴 사진 기준 원본 약 851KB → 약 12KB). f320_320, f640_640, w240 같은 다른 값은 404라 240만 씀
+  static const _thumbHost = 'ldb-phinf.pstatic.net';
+  static const _thumbType = 'f240_240';
+  // 화면에 그리는 크기가 이 값 이하인 칸만 작은 사진을 씀 (240px = 120 x 화면 2배 밀도)
+  static const _thumbMaxSize = 120.0;
+
+  // 가로·세로가 정해져 있고 둘 다 작은 칸인지 (메뉴판 76px 사진 등)
+  bool get _isSmall {
+    final w = width;
+    final h = height;
+    if (w == null || h == null || !w.isFinite || !h.isFinite) return false;
+    return w <= _thumbMaxSize && h <= _thumbMaxSize;
+  }
+
+  // 작은 사진 주소: 네이버 지도 사진이고 다른 값(?)이 안 붙어 있을 때만 type을 붙임
+  String _thumbUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host != _thumbHost || uri.hasQuery) return url;
+    return '$url?type=$_thumbType';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final url = imageUrl?.trim() ?? '';
+    if (url.isEmpty) return _placeholder();
+    final src = _isSmall ? _thumbUrl(url) : url;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 작은 사진을 못 받으면 원본으로 한 번 더 시도
+            _network(context, src, src == url ? null : url),
+            // 영업 종료 가게는 흐리게
+            if (grayscale) const ColoredBox(color: Color(0x99FFFFFF)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 사진 불러오기. 실패하면 retryUrl(원본)로 다시, 그것도 실패하면 이모지 자리 표시
+  Widget _network(BuildContext context, String src, String? retryUrl) {
+    Widget onError() => retryUrl != null ? _network(context, retryUrl, null) : _placeholder();
+
+    if (kIsWeb) {
+      // 웹: 브라우저가 알아서 캐시함
+      // 가게 사진은 다른 사이트(네이버) 주소라 CORS로 막힐 수 있음 → 막히면 <img> 태그로 대신 띄움
+      return Image.network(
+        src,
+        fit: BoxFit.cover,
+        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+        loadingBuilder: (context, child, progress) => progress == null ? child : _placeholder(),
+        errorBuilder: (context, error, stack) => onError(),
+      );
+    }
+
+    // 폰 앱: 기기 저장소에 캐시해서 다음에 열 때 다시 안 받음
+    // memCacheWidth: 메모리에는 화면에 그릴 크기만큼만 줄여서 올림 (원본 크기로 올리면 메모리 낭비)
+    final w = width;
+    final cacheWidth = (w != null && w.isFinite) ? (w * MediaQuery.devicePixelRatioOf(context)).round() : null;
+    return CachedNetworkImage(
+      imageUrl: src,
+      fit: BoxFit.cover,
+      memCacheWidth: cacheWidth,
+      placeholder: (context, url) => _placeholder(),
+      errorWidget: (context, url, error) => onError(),
+    );
+  }
+
+  Widget _placeholder() {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Container(
@@ -307,7 +401,11 @@ class QuantityStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+        border: background == AppColors.background ? Border.all(color: AppColors.border) : null,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -366,13 +464,13 @@ class AppInput extends StatelessWidget {
     final hasError = errorText != null;
     OutlineInputBorder border(Color color) => OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color, width: hasError ? 1.2 : 0),
+          borderSide: BorderSide(color: color, width: 1.2),
         );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          Text(label!, style: AppText.caption.copyWith(color: AppColors.textPrimary)),
+          Text(label!, style: AppText.bodyBold),
           const SizedBox(height: 8),
         ],
         TextField(
@@ -388,15 +486,15 @@ class AppInput extends StatelessWidget {
             hintText: hint,
             hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
             filled: true,
-            fillColor: AppColors.section,
+            fillColor: AppColors.background,
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 20, color: AppColors.textSecondary),
             suffixIcon: suffix == null ? null : Padding(padding: const EdgeInsets.all(6), child: suffix),
             counterStyle: AppText.small,
-            enabledBorder: hasError ? border(AppColors.danger) : border(Colors.transparent),
+            enabledBorder: hasError ? border(AppColors.danger) : border(AppColors.border),
             focusedBorder: hasError ? border(AppColors.danger) : border(AppColors.primary),
-            border: border(Colors.transparent),
+            border: border(AppColors.border),
           ),
         ),
         if (hasError || helperText != null) ...[
@@ -431,8 +529,8 @@ class ChoiceChipBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = Material(
-      color: selected ? AppColors.primaryLight : AppColors.section,
-      borderRadius: BorderRadius.circular(999),
+      color: selected ? AppColors.primary : AppColors.background,
+      shape: StadiumBorder(side: BorderSide(color: selected ? AppColors.primary : AppColors.border)),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
@@ -446,15 +544,15 @@ class ChoiceChipBox extends StatelessWidget {
                 Icon(
                   selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                   size: 16,
-                  color: selected ? AppColors.primary : AppColors.textTertiary,
+                  color: selected ? Colors.white : AppColors.textTertiary,
                 ),
                 const SizedBox(width: 6),
               ],
               Text(
                 label,
                 style: AppText.caption.copyWith(
-                  color: selected ? AppColors.primary : AppColors.textSecondary,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
             ],
@@ -515,8 +613,14 @@ class EmptyView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 44)),
-            const SizedBox(height: 12),
+            Container(
+              width: 88,
+              height: 88,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
+              child: Text(emoji, style: const TextStyle(fontSize: 40)),
+            ),
+            const SizedBox(height: 16),
             Text(message, textAlign: TextAlign.center, style: AppText.body.copyWith(color: AppColors.textSecondary)),
             if (action != null) ...[const SizedBox(height: 16), action!],
           ],
@@ -524,4 +628,53 @@ class EmptyView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 동적 배달팁 배지 (DUDU-62). 기본 배달팁이면 아무것도 안 그림
+class DeliveryFeeBadge extends StatelessWidget {
+  const DeliveryFeeBadge({super.key, required this.level});
+
+  final String level; // DISCOUNT / NORMAL / SURGE / NO_ROBOT
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (level) {
+      'SURGE' => const StatusBadge.primary('배달팁 할증'),
+      'NO_ROBOT' => const StatusBadge.danger('로봇 부족'),
+      'DISCOUNT' => const StatusBadge.success('배달팁 할인'),
+      _ => const SizedBox.shrink(),
+    };
+  }
+}
+
+/// 장바구니·주문서의 배달팁 안내 한 줄 (DUDU-62). 기본 배달팁이면 아무것도 안 그림
+class DeliveryFeeNote extends StatelessWidget {
+  const DeliveryFeeNote({super.key, required this.level, required this.baseFee});
+
+  final String level;
+  final int baseFee;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = '기본 ${_comma(baseFee)}원';
+    final (text, color) = switch (level) {
+      'SURGE' => ('주문이 몰려 배달팁이 올랐어요 ($base)', AppColors.primary),
+      'NO_ROBOT' => ('근처 로봇이 부족해 배달팁이 올랐고, 배달이 늦어질 수 있어요 ($base)', AppColors.danger),
+      'DISCOUNT' => ('로봇이 넉넉해서 배달팁을 할인했어요 ($base)', AppColors.success),
+      _ => ('', AppColors.textSecondary),
+    };
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 14, color: color),
+          const SizedBox(width: 4),
+          Expanded(child: Text(text, style: AppText.small.copyWith(color: color))),
+        ],
+      ),
+    );
+  }
+
+  static String _comma(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 }

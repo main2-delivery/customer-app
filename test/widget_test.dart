@@ -105,6 +105,19 @@ void main() {
     expect(second.orderId, first.orderId);
   });
 
+  test('찜은 서버에 저장되고 여러 번 눌러도 1건 (DUDU-76)', () async {
+    final api = MockDdipApi();
+    final app = AppState(api);
+    final store = MockData.stores.first;
+    await app.toggleFavorite(store);
+    expect(app.isFavorite(store.storeId), isTrue);
+    await api.addFavorite(store.storeId); // 같은 찜을 또 보내도
+    expect((await api.getFavorites()).length, 1); // 1건
+    await app.toggleFavorite(store);
+    expect(app.isFavorite(store.storeId), isFalse);
+    expect(await api.getFavorites(), isEmpty);
+  });
+
   group('SSE 파싱 (DUDU-35)', () {
     test('이벤트를 나누고 하트비트는 버린다', () async {
       const text = 'event:order-status\n'

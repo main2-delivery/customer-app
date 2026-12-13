@@ -8,17 +8,20 @@ import 'signup_screen.dart';
 
 /// USR-01_로그인
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, this.notice});
+  const LoginScreen({super.key, this.notice, this.initialLoginId});
 
-  /// 로그인 화면에 띄울 안내 (예: 로그인 만료)
+  /// 로그인 화면에 띄울 안내 (예: 로그인 만료, 가입 완료)
   final String? notice;
+
+  /// 미리 채워 둘 아이디 (가입 직후)
+  final String? initialLoginId;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _loginId = TextEditingController();
+  late final _loginId = TextEditingController(text: widget.initialLoginId ?? '');
   final _password = TextEditingController();
   bool _loading = false;
   String? _error;
@@ -93,7 +96,7 @@ class _Hero extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF9E5E)]),
+        color: AppColors.primary,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,9 +109,9 @@ class _Hero extends StatelessWidget {
             child: Text('띱', style: AppText.subtitle.copyWith(color: AppColors.primary, fontWeight: FontWeight.w800)),
           ),
           const SizedBox(height: 16),
-          Text('오늘의 한 끼,\n띱에서 만나요', style: AppText.title.copyWith(color: Colors.white, fontSize: 22)),
+          Text('오늘의 한 끼,\n띱에서 만나요', style: AppText.title.copyWith(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 16),
-          Text('가까운 맛집을 로봇이 문 앞까지', style: AppText.caption.copyWith(color: Colors.white)),
+          Text('가까운 맛집을 로봇이 문 앞까지', style: AppText.body.copyWith(color: const Color(0xFFFFE3D6))),
         ],
       ),
     );

@@ -38,6 +38,9 @@ class Store {
     required this.emoji,
     this.firstOrderFree = false,
     this.categoryName = '',
+    this.imageUrl,
+    this.baseDeliveryFee,
+    this.surgeLevel = 'NORMAL',
   });
 
   final int storeId;
@@ -56,6 +59,9 @@ class Store {
   final String status; // OPEN / PREPARING / PAUSED / CLOSED (V0 스키마 기준)
   final String emoji;
   final bool firstOrderFree;
+  final String? imageUrl; // 가게 대표 사진 (없으면 이모지)
+  final int? baseDeliveryFee; // 가게 기본 배달팁 (deliveryFee는 지금 적용되는 동적 배달팁, DUDU-62)
+  final String surgeLevel; // DISCOUNT / NORMAL / SURGE / NO_ROBOT
 
   bool get isOpen => status == 'OPEN';
   String get statusLabel => switch (status) {
@@ -77,6 +83,7 @@ class Menu {
     this.description,
     this.isSoldOut = false,
     this.isRepresentative = false,
+    this.imageUrl,
   });
 
   final int menuId;
@@ -88,6 +95,7 @@ class Menu {
   final String? description;
   final bool isSoldOut;
   final bool isRepresentative;
+  final String? imageUrl; // 메뉴 사진 (없으면 이모지)
 
   /// 장바구니에 담을 수 있는지 (가격 없음·품절 불가)
   bool get canOrder => price != null && !isSoldOut;
@@ -100,6 +108,8 @@ class Address {
     required this.address,
     required this.addressDetail,
     this.jibun,
+    this.lat,
+    this.lng,
     this.isDefault = false,
   });
 
@@ -108,6 +118,8 @@ class Address {
   final String address;
   final String addressDetail;
   final String? jibun;
+  final double? lat; // 저장된 위치: 수정 화면에서 지도를 이 위치로 열 때 씀
+  final double? lng;
   final bool isDefault;
 
   String get oneLine => '$address · $addressDetail';
@@ -118,6 +130,8 @@ class Address {
         address: address,
         addressDetail: addressDetail ?? this.addressDetail,
         jibun: jibun,
+        lat: lat,
+        lng: lng,
         isDefault: isDefault ?? this.isDefault,
       );
 }
@@ -167,6 +181,8 @@ class CartSnapshot {
     this.totalAmount = 0,
     this.minOrderAmount = 0,
     this.orderable = false,
+    this.baseDeliveryFee = 0,
+    this.surgeLevel = 'NORMAL',
   });
 
   static const empty = CartSnapshot();
@@ -179,6 +195,8 @@ class CartSnapshot {
   final int totalAmount;
   final int minOrderAmount;
   final bool orderable;
+  final int baseDeliveryFee; // 가게 기본 배달팁 (DUDU-62)
+  final String surgeLevel; // DISCOUNT / NORMAL / SURGE / NO_ROBOT
 }
 
 /// 주문 상태 (DUDU-8 합의안 초안 기준)
@@ -207,14 +225,15 @@ enum OrderStatus {
       };
 
   /// 화면의 진행 표시 위치 (orderSteps 순서)
+  /// '접수' 단계는 화면에서 뺌 → 가게가 접수하면 바로 '조리 중'으로 보여 줌
   int get step => switch (this) {
         OrderStatus.pending => 0,
         OrderStatus.accepted => 1,
-        OrderStatus.cooking => 2,
-        OrderStatus.cooked => 3,
-        OrderStatus.delivering => 4,
-        OrderStatus.arrived => 5,
-        OrderStatus.delivered => 5,
+        OrderStatus.cooking => 1,
+        OrderStatus.cooked => 2,
+        OrderStatus.delivering => 3,
+        OrderStatus.arrived => 4,
+        OrderStatus.delivered => 4,
         OrderStatus.canceled => 0,
         OrderStatus.rejected => 0,
       };
@@ -231,7 +250,114 @@ enum OrderStatus {
       };
 }
 
-const orderSteps = ['접수 대기', '접수', '조리 중', '조리 완료', '배달 중', '도착'];
+const orderSteps = ['접수 대기', '조리 중', '조리 완료', '배달 중', '도착'];
+
+/// 주문 생성(= 결제 준비) 결과 (DUDU-71)
+/// 서버가 결제대기(PAYMENT_PENDING)로 만들면 토스 결제창에 넘길 값이 같이 옴
+class CheckoutResult {
+  const CheckoutResult({
+    required this.orderId,
+    required this.needsPayment,
+    this.pgOrderId,
+    this.orderName,
+    this.amount,
+    this.order,
+  });
+
+  final int orderId;
+  final bool needsPayment; // 결제창을 거쳐야 하는지 (서버 status == PAYMENT_PENDING)
+  final String? pgOrderId; // 토스 orderId (서버가 만든 결제용 주문번호)
+  final String? orderName; // 결제창에 보일 상품명
+  final int? amount; // 서버가 고정한 결제 금액 (앱은 바꾸지 않고 그대로 넘김)
+  final Order? order; // 목 모드: 결제 없이 바로 만들어진 주문
+}
+
+/// 주문 추적 지도에 찍을 좌표 (GET /api/customer/orders/{id}/tracking)
+class TrackingPoints {
+  const TrackingPoints({
+    required this.storeLat,
+    required this.storeLng,
+    required this.destLat,
+    required this.destLng,
+    this.deliveryStatus,
+    this.robot,
+  });
+
+  final double storeLat; // 가게
+  final double storeLng;
+  final double destLat; // 배달지 (주문 시점 주소)
+  final double destLng;
+  final String? deliveryStatus; // WAITING / ASSIGNED / DELIVERING / DELIVERED (조리 완료 전이면 null, DUDU-81)
+  final TrackingRobot? robot; // 배정된 로봇 (배정 전이면 null)
+
+  bool get waitingRobot => deliveryStatus == 'WAITING';
+  bool get robotToStore => robot?.phase == 'TO_STORE';
+}
+
+/// 추적 화면의 배정 로봇 (GET /tracking 의 robot, DUDU-81)
+class TrackingRobot {
+  const TrackingRobot({
+    required this.robotId,
+    required this.name,
+    required this.lat,
+    required this.lng,
+    required this.phase,
+    this.remainingMeters,
+    this.remainingSeconds,
+    this.measuredAt,
+  });
+
+  final int robotId;
+  final String name; // 띱-01
+  final double lat; // 현재 위치
+  final double lng;
+  final String phase; // TO_STORE(가게로 가는 중) / TO_CUSTOMER(배달 중) / ARRIVED(도착)
+  final int? remainingMeters; // 지금 가는 곳까지 직선거리 (GET /tracking)
+  final int? remainingSeconds; // 집 도착까지 남은 시간 (SSE robot-location, DUDU-37·81)
+  final DateTime? measuredAt; // 위치를 잰 시각 (늦게 온 위치 버리기용)
+
+  bool sameSpot(TrackingRobot? other) =>
+      other != null && other.robotId == robotId && other.lat == lat && other.lng == lng && other.phase == phase;
+}
+
+/// 주문의 결제·환불 내역 (GET /api/customer/orders/{id}/payment, DUDU-103)
+class PaymentDetail {
+  const PaymentDetail({
+    required this.paymentStatus,
+    required this.amount,
+    required this.refundedAmount,
+    required this.refundInProgress,
+    required this.method,
+    required this.refunds,
+  });
+
+  final String paymentStatus; // DONE, CANCELED, EXPIRED ...
+  final int amount; // 결제 금액
+  final int refundedAmount; // 실제로 환불이 끝난 금액
+  final bool refundInProgress; // 환불 처리 중 (토스 응답 대기·자동 재시도 대기)
+  final String? method; // 카드, 계좌이체 ...
+  final List<RefundRecord> refunds;
+
+  /// 돈이 나간 적 있는 결제인지 (승인 전·만료 결제는 환불할 게 없음)
+  bool get wasPaid => paymentStatus == 'DONE' || paymentStatus == 'PARTIAL_CANCELED' || paymentStatus == 'CANCELED';
+
+  bool get fullyRefunded => wasPaid && refundedAmount >= amount;
+
+  /// 마지막으로 환불이 끝난 시각
+  DateTime? get refundedAt {
+    final done = refunds.where((r) => r.status == 'DONE' && r.canceledAt != null).toList();
+    return done.isEmpty ? null : done.last.canceledAt;
+  }
+}
+
+class RefundRecord {
+  const RefundRecord({required this.amount, required this.reason, required this.status, this.canceledAt});
+
+  final int amount;
+  final String reason;
+  final String status; // REQUESTED, DONE, FAILED
+  final DateTime? canceledAt;
+}
 
 class OrderItem {
   const OrderItem({required this.menuId, required this.menuName, required this.unitPrice, required this.quantity});
@@ -265,12 +391,13 @@ class Order {
     this.requestRider,
     this.estimatedArrivalAt,
     this.reviewed = false,
-    this.robotName = '띱로봇 #A-07',
+    this.robotName = '띱 로봇', // 배정 로봇 이름은 추적 정보(TrackingPoints.robot)를 우선 사용
     this.remainingMeters,
     this.menuSummary,
     this.requestNote,
     this.estimatedReadyAt,
     this.cancelReason,
+    this.discountAmount = 0,
   });
 
   final int orderId;
@@ -298,8 +425,9 @@ class Order {
   final String? requestNote; // 서버 요청사항 (가게·배달 요청을 합친 한 줄)
   final DateTime? estimatedReadyAt; // 조리 예상 완료 시각 (접수 때 서버가 계산)
   final String? cancelReason; // 거절·취소 사유
+  final int discountAmount; // 쿠폰 할인 (DUDU-41)
 
-  int get totalPrice => menuAmount + deliveryFee;
+  int get totalPrice => menuAmount + deliveryFee - discountAmount;
 
   String get itemSummary {
     if (items.isEmpty) return menuSummary ?? '';
@@ -344,6 +472,7 @@ class Order {
         requestNote: requestNote,
         estimatedReadyAt: estimatedReadyAt ?? this.estimatedReadyAt,
         cancelReason: cancelReason ?? this.cancelReason,
+        discountAmount: discountAmount,
       );
 }
 
@@ -402,4 +531,109 @@ String categoryEmoji(String name) {
     if (name.contains(entry.key)) return entry.value;
   }
   return '🍽️';
+}
+
+/// 알림센터 한 줄 (DUDU-93). Flutter의 Notification과 이름이 겹쳐서 AppNotification
+class AppNotification {
+  const AppNotification({
+    required this.notificationId,
+    required this.orderId,
+    required this.status,
+    required this.title,
+    required this.body,
+    required this.read,
+    required this.createdAt,
+  });
+
+  final int notificationId;
+  final int orderId; // 누르면 이 주문의 추적 화면으로
+  final String status; // 알림 당시 주문 상태 (ACCEPTED 등)
+  final String title;
+  final String body;
+  final bool read;
+  final DateTime createdAt;
+
+  AppNotification copyWith({bool? read}) => AppNotification(
+        notificationId: notificationId,
+        orderId: orderId,
+        status: status,
+        title: title,
+        body: body,
+        read: read ?? this.read,
+        createdAt: createdAt,
+      );
+}
+
+/// 알림 목록 한 페이지 + 안 읽은 개수
+class NotificationPage {
+  const NotificationPage({required this.items, required this.unreadCount, required this.hasNext});
+
+  final List<AppNotification> items;
+  final int unreadCount;
+  final bool hasNext;
+}
+
+/// 진행 중인 선착순 쿠폰 이벤트 (홈 배너, DUDU-41)
+class CouponEvent {
+  const CouponEvent({
+    required this.eventId,
+    required this.name,
+    required this.discountAmount,
+    required this.minOrderAmount,
+    required this.totalQuantity,
+    required this.remaining,
+    required this.issued,
+    this.endsAt,
+  });
+
+  final int eventId;
+  final String name;
+  final int discountAmount;
+  final int minOrderAmount;
+  final int totalQuantity;
+  final int remaining; // 남은 수량
+  final bool issued; // 내가 이미 받았는지
+  final DateTime? endsAt;
+
+  bool get soldOut => remaining <= 0;
+
+  CouponEvent copyWith({int? remaining, bool? issued}) => CouponEvent(
+        eventId: eventId,
+        name: name,
+        discountAmount: discountAmount,
+        minOrderAmount: minOrderAmount,
+        totalQuantity: totalQuantity,
+        remaining: remaining ?? this.remaining,
+        issued: issued ?? this.issued,
+        endsAt: endsAt,
+      );
+}
+
+/// 내 쿠폰함의 쿠폰 1장 (DUDU-41)
+class MyCoupon {
+  const MyCoupon({
+    required this.couponId,
+    required this.name,
+    required this.discountAmount,
+    required this.minOrderAmount,
+    required this.status,
+    required this.expiresAt,
+    required this.usable,
+  });
+
+  final int couponId;
+  final String name;
+  final int discountAmount;
+  final int minOrderAmount;
+  final String status; // ISSUED / USED
+  final DateTime expiresAt;
+  final bool usable; // 지금 쓸 수 있는지 (서버 기준: 안 썼고 만료 전)
+
+  bool get used => status == 'USED';
+
+  /// 이 주문 금액(메뉴 금액)에 쓸 수 있는지
+  bool canApply(int menuAmount) => usable && menuAmount >= minOrderAmount;
+
+  /// 실제 할인액 (메뉴 금액을 넘지 않음, 서버와 같은 규칙)
+  int discountFor(int menuAmount) => discountAmount < menuAmount ? discountAmount : menuAmount;
 }

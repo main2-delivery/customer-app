@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
+import '../../data/map_config.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../../state/app_state.dart';
@@ -11,6 +13,7 @@ import '../common/fake_map.dart';
 import '../review/review_write_screen.dart';
 import 'order_cancel_done_screen.dart';
 import 'order_detail_screen.dart';
+import 'tracking_kakao_map.dart';
 
 /// USR-07 주문 추적 (결제완료 · 주문접수 · 조리중 · 배달중 · 로봇도착 · 배달완료, 접힘/펼침)
 /// USR-09_주문취소_확인모달
@@ -29,20 +32,60 @@ class OrderTrackingScreen extends StatefulWidget {
 class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   late final AppState _app;
   bool _started = false;
+  TrackingPoints? _points; // 가게·집 좌표 + 배달 단계·배정 로봇 (DUDU-81)
+  late final ValueNotifier<TrackingRobot?> _liveRobot; // SSE robot-location (1초마다, 마커·로봇 카드만 갱신)
+  OrderStatus? _loadedStatus; // 추적 정보를 마지막으로 받은 주문 상태
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_started) {
       _app = AppScope.of(context).app;
+      _liveRobot = _app.liveRobot(widget.orderId); // 구독 전에 받을 자리부터 만듦
+      _liveRobot.addListener(_onLiveRobot);
+      _app.addListener(_onAppChanged);
       _app.startTracking(widget.orderId); // 화면에 들어오면 구독
       _started = true;
+      _loadPoints(); // 로봇 정보는 지도 키가 없어도 시트에 보여 줌
+    }
+  }
+
+  // 주문 상태가 바뀌면(배달 출발·완료 등) 추적 정보를 한 번 다시 받음
+  void _onAppChanged() {
+    final status = _app.orderById(widget.orderId)?.status;
+    if (status != null && status != _loadedStatus) {
+      _loadedStatus = status;
+      _loadPoints();
+    }
+  }
+
+  // 로봇 배정은 주문 상태가 COOKED 그대로라, 첫 위치가 오면 배달 단계·로봇 이름을 받으려고 한 번 다시 받음
+  // (그 뒤로는 1초마다 오는 위치로 마커·로봇 카드만 갱신, 화면 전체는 다시 안 그림)
+  void _onLiveRobot() {
+    if (_liveRobot.value != null && _points?.robot == null) _loadPoints();
+  }
+
+  bool _loadingPoints = false; // 1초마다 오는 위치 때문에 같은 요청이 겹치지 않게
+
+  Future<void> _loadPoints() async {
+    if (!mounted || _loadingPoints) return;
+    _loadingPoints = true;
+    final api = AppScope.of(context).api;
+    try {
+      final points = await api.getTrackingPoints(widget.orderId);
+      if (mounted) setState(() => _points = points);
+    } catch (e) {
+      debugPrint('[OrderTracking] 지도 좌표를 못 받아서 가짜 지도로 보여 줌: $e');
+    } finally {
+      _loadingPoints = false;
     }
   }
 
   @override
   void dispose() {
-    _app.stopTracking(widget.orderId); // 화면을 나가면 연결 정리
+    _liveRobot.removeListener(_onLiveRobot);
+    _app.removeListener(_onAppChanged);
+    _app.stopTracking(widget.orderId); // 화면을 나가면 연결 정리 (로봇 위치 자리도 정리)
     super.dispose();
   }
 
@@ -104,7 +147,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         return Scaffold(
           body: Stack(
             children: [
-              Positioned.fill(child: _TrackingMap(order: order)),
+              Positioned.fill(child: _map(context, order)),
               // 상단 버튼
               SafeArea(
                 child: Padding(
@@ -118,6 +161,20 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                           _CircleButton(icon: Icons.my_location, onTap: () {}),
                         ],
                       ),
+                      if (order.status == OrderStatus.cooked && (_points?.robotToStore ?? false)) ...[
+                        const SizedBox(height: 10),
+                        CardBox(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              const Text('🤖', style: TextStyle(fontSize: 20)),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text('${_points!.robot!.name} 로봇이 음식을 가지러 가게로 가고 있어요',
+                                  style: AppText.caption.copyWith(color: AppColors.textPrimary))),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (order.status == OrderStatus.delivering) ...[
                         const SizedBox(height: 10),
                         CardBox(
@@ -143,6 +200,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 snap: true,
                 builder: (context, controller) => _TrackingSheet(
                   order: order,
+                  tracking: _points,
+                  liveRobot: _liveRobot,
                   controller: controller,
                   onCancel: () => _cancel(order),
                   onPickup: () => _app.completePickup(order.orderId),
@@ -152,6 +211,19 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           ),
         );
       },
+    );
+  }
+
+  // 키·좌표가 있으면 실제 카카오맵, 없으면 기존 가짜 지도
+  Widget _map(BuildContext context, Order order) {
+    final points = _points;
+    if (points == null || !MapConfig.ready) return _TrackingMap(order: order);
+    // 웹에서는 지도 위에 겹친 버튼의 터치가 지도로 먹힐 수 있어서,
+    // 위쪽 버튼 줄과 아래 시트 자리는 비우고 그 사이에만 지도를 둠
+    final media = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: media.padding.top + 60, bottom: media.size.height * 0.45),
+      child: TrackingKakaoMap(points: points, storeName: order.storeName, liveRobot: _liveRobot),
     );
   }
 }
@@ -275,7 +347,7 @@ class _Pin extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
             boxShadow: cardShadow,
           ),
-          child: Text(label, style: AppText.small.copyWith(color: AppColors.textPrimary, fontSize: 11)),
+          child: Text(label, style: AppText.small.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
         ),
       ],
     );
@@ -305,15 +377,34 @@ class _Glow extends StatelessWidget {
 class _TrackingSheet extends StatelessWidget {
   const _TrackingSheet({
     required this.order,
+    required this.tracking,
+    required this.liveRobot,
     required this.controller,
     required this.onCancel,
     required this.onPickup,
   });
 
   final Order order;
+  final TrackingPoints? tracking; // 배달 단계·배정 로봇 (없으면 주문 상태로만 표시)
+  final ValueListenable<TrackingRobot?> liveRobot; // 1초마다 오는 실시간 위치
   final ScrollController controller;
   final VoidCallback onCancel;
   final VoidCallback onPickup;
+
+  TrackingRobot? get _robot => tracking?.robot;
+
+  // 로봇 카드 문구. 실시간 위치(남은 시간)가 있으면 그걸, 없으면 처음 받은 남은 거리
+  String _robotStatusText(TrackingRobot? live) {
+    final toStore = (live?.phase ?? _robot?.phase) == 'TO_STORE';
+    final seconds = live?.remainingSeconds;
+    if (seconds != null) {
+      final arrive = seconds < 60 ? '곧 도착해요' : '도착까지 약 ${(seconds / 60).ceil()}분';
+      return toStore ? '가게로 가는 중 · $arrive' : arrive;
+    }
+    final meters = _robot?.remainingMeters ?? order.remainingMeters;
+    if (meters == null) return toStore ? '가게로 가는 중' : '배달 중';
+    return toStore ? '가게까지 ${distance(meters)}' : '남은 거리 ${distance(meters)}';
+  }
 
   (String, String?) get _headline {
     final ready = order.estimatedReadyAt == null ? null : ampmTime(order.estimatedReadyAt!);
@@ -321,7 +412,17 @@ class _TrackingSheet extends StatelessWidget {
       OrderStatus.pending => ('가게에서 주문을 확인하고 있어요', '주문 확인 후 도착 시간을 알려드릴게요'),
       OrderStatus.accepted => ('주문이 접수되었어요', ready == null ? null : '조리 완료 예정 $ready'),
       OrderStatus.cooking => ('맛있게 조리하고 있어요', ready == null ? null : '조리 완료 예정 $ready'),
-      OrderStatus.cooked => ('조리가 끝났어요', '곧 로봇이 음식을 싣고 출발해요'),
+      OrderStatus.cooked => switch (_robot) {
+          // 로봇 배정됨 (주문 상태는 COOKED 그대로, 배달 단계 ASSIGNED)
+          final robot? => (
+              '로봇이 가게로 가고 있어요',
+              robot.remainingMeters == null
+                  ? '${robot.name} · 음식을 싣고 바로 출발해요'
+                  : '${robot.name} · 가게까지 ${distance(robot.remainingMeters!)}',
+            ),
+          null when tracking?.waitingRobot ?? false => ('조리가 끝났어요', '가까운 로봇을 배정하고 있어요'),
+          null => ('조리가 끝났어요', '곧 로봇이 음식을 싣고 출발해요'),
+        },
       OrderStatus.delivering => ('로봇이 음식을 싣고 출발했어요', null),
       OrderStatus.arrived => ('로봇이 문 앞에 도착했어요!', '5분 안에 음식을 꺼내주세요'),
       OrderStatus.delivered => ('맛있게 드세요 🍽️', '따뜻한 한 끼, 띱과 함께'),
@@ -355,29 +456,40 @@ class _TrackingSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          Text(title, style: AppText.title),
-          const SizedBox(height: 10),
+          Text(title, style: AppText.title.copyWith(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
           if (status == OrderStatus.delivering && order.estimatedArrivalAt != null)
             Text('${ampmTime(order.estimatedArrivalAt!)} 도착 예정',
                 style: AppText.headline.copyWith(color: AppColors.primary))
           else if (subtitle != null)
-            Text(subtitle, style: AppText.caption.copyWith(fontSize: 14)),
+            Text(subtitle, style: AppText.body.copyWith(color: AppColors.textSecondary)),
           const SizedBox(height: 24),
           if (!status.isCanceledLike) _StepIndicator(step: status.step, done: status == OrderStatus.delivered),
           const SizedBox(height: 20),
-          if (status == OrderStatus.delivering) ...[
+          if (status == OrderStatus.delivering || (status == OrderStatus.cooked && _robot != null)) ...[
             SectionBox(
+              color: AppColors.primaryLight,
               child: Row(
                 children: [
-                  const Text('🤖', style: TextStyle(fontSize: 28)),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: const Text('🤖', style: TextStyle(fontSize: 26)),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(order.robotName, style: AppText.bodyBold),
+                        Text(_robot?.name ?? order.robotName, style: AppText.bodyBold),
                         const SizedBox(height: 2),
-                        Text('남은 거리 ${distance(order.remainingMeters ?? 0)}', style: AppText.small),
+                        // 1초마다 이 한 줄만 다시 그림
+                        ValueListenableBuilder<TrackingRobot?>(
+                          valueListenable: liveRobot,
+                          builder: (context, live, _) => Text(_robotStatusText(live), style: AppText.caption),
+                        ),
                       ],
                     ),
                   ),
@@ -389,15 +501,16 @@ class _TrackingSheet extends StatelessWidget {
           ],
           if (status != OrderStatus.delivered) ...[
             SectionBox(
+              color: AppColors.section,
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(order.storeName, style: AppText.subtitle),
+                        Text(order.storeName, style: AppText.subtitle.copyWith(fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
-                        Text('${order.itemSummary}  ·  ${won(order.totalPrice)}', style: AppText.small),
+                        Text('${order.itemSummary}  ·  ${won(order.totalPrice)}', style: AppText.caption),
                       ],
                     ),
                   ),
@@ -417,10 +530,11 @@ class _TrackingSheet extends StatelessWidget {
           // 시트를 올리면 보이는 영역 (펼침)
           if (status != OrderStatus.delivered) ...[
             SectionBox(
+              color: AppColors.section,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('배달 주소', style: AppText.small),
+                  Text('배달 주소', style: AppText.caption),
                   const SizedBox(height: 6),
                   Text('${order.deliveryAddress} · ${order.deliveryAddressDetail}', style: AppText.body),
                 ],
@@ -429,12 +543,12 @@ class _TrackingSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: Text('주문번호 ${order.orderNo}', style: AppText.small)),
+                Expanded(child: Text('주문번호 ${order.orderNo}', style: AppText.caption)),
                 TextButton(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.orderId)),
                   ),
-                  child: Text('주문 상세 보기 ›', style: AppText.small.copyWith(color: AppColors.textPrimary)),
+                  child: Text('주문 상세 보기 ›', style: AppText.caption.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
                 ),
               ],
             ),
@@ -443,15 +557,15 @@ class _TrackingSheet extends StatelessWidget {
           if (status == OrderStatus.arrived) ...[
             PrimaryButton(label: '보관함 열기', onPressed: onPickup),
             const SizedBox(height: 10),
-            Text('5분 안에 음식을 꺼내주세요', style: AppText.small),
+            Text('5분 안에 음식을 꺼내주세요', style: AppText.caption, textAlign: TextAlign.center),
           ],
           if (status == OrderStatus.delivered)
             Row(
               children: [
                 Expanded(
                   child: PrimaryButton(
-                    label: order.reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
-                    onPressed: order.reviewed
+                    label: AppScope.of(context).app.hasReview(order) ? '리뷰 작성 완료' : '리뷰 쓰기',
+                    onPressed: AppScope.of(context).app.hasReview(order)
                         ? null
                         : () => Navigator.of(context).push(
                               MaterialPageRoute(builder: (_) => ReviewWriteScreen(order: order)),
@@ -484,7 +598,7 @@ class _TrackingSheet extends StatelessWidget {
   }
 }
 
-/// 결제완료 · 접수 · 조리 중 · 배달 중 · 도착 5단계
+/// 접수 대기 · 조리 중 · 조리 완료 · 배달 중 · 도착 5단계 ('접수' 단계는 뺌)
 class _StepIndicator extends StatelessWidget {
   const _StepIndicator({required this.step, required this.done});
 
@@ -496,7 +610,7 @@ class _StepIndicator extends StatelessWidget {
     return Column(
       children: [
         SizedBox(
-          height: 16,
+          height: 18,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
@@ -504,14 +618,14 @@ class _StepIndicator extends StatelessWidget {
               return Stack(
                 alignment: Alignment.centerLeft,
                 children: [
-                  Container(height: 3, color: AppColors.border),
-                  Container(height: 3, width: segment * step, color: AppColors.primary),
+                  Container(height: 4, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2))),
+                  Container(height: 4, width: segment * step, decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(2))),
                   for (var i = 0; i < orderSteps.length; i++)
                     Positioned(
-                      left: (segment * i - (i == step ? 7 : 4)).clamp(0, width - 14).toDouble(),
+                      left: (segment * i - (i == step ? 9 : 5)).clamp(0, width - 18).toDouble(),
                       child: Container(
-                        width: i == step ? 14 : 8,
-                        height: i == step ? 14 : 8,
+                        width: i == step ? 18 : 10,
+                        height: i == step ? 18 : 10,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: i <= step ? AppColors.primary : AppColors.border,
@@ -534,9 +648,8 @@ class _StepIndicator extends StatelessWidget {
               Text(
                 orderSteps[i],
                 style: AppText.small.copyWith(
-                  fontSize: 11,
                   color: i <= step ? AppColors.primary : AppColors.textTertiary,
-                  fontWeight: i == step ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: i == step ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
           ],

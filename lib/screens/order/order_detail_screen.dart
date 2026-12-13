@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../review/review_write_screen.dart';
 import 'order_tracking_screen.dart';
+import 'refund_status_card.dart';
 
 /// USR-08_주문상세
 class OrderDetailScreen extends StatelessWidget {
@@ -35,29 +36,23 @@ class OrderDetailScreen extends StatelessWidget {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
-              Text(status.badgeLabel, style: AppText.small.copyWith(color: statusColor, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Text(order.storeName, style: AppText.headline),
-              const SizedBox(height: 6),
-              Text('${dateTimeDot(order.createdAt)}  ·  ${order.orderNo}', style: AppText.small),
-              const SizedBox(height: 24),
               SectionBox(
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('주문 메뉴', style: AppText.small),
-                    const SizedBox(height: 12),
-                    for (final item in order.items)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            Expanded(child: Text('${item.menuName}  ${item.quantity}개', style: AppText.body)),
-                            Text(won(item.amount), style: AppText.price),
-                          ],
-                        ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                    Text('주문 당시 가격 기준', style: AppText.small.copyWith(fontSize: 11)),
+                      child: Text(status.badgeLabel, style: AppText.small.copyWith(color: statusColor, fontWeight: FontWeight.w700)),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(order.storeName, style: AppText.headline.copyWith(fontSize: 22, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    Text('${dateTimeDot(order.createdAt)}  ·  ${order.orderNo}', style: AppText.caption),
                   ],
                 ),
               ),
@@ -66,11 +61,32 @@ class OrderDetailScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('배달 주소', style: AppText.small),
+                    const Text('주문 메뉴', style: AppText.bodyBold),
+                    const SizedBox(height: 12),
+                    for (final item in order.items)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text('${item.menuName}  ${item.quantity}개', style: AppText.body)),
+                            Text(won(item.amount), style: AppText.bodyBold),
+                          ],
+                        ),
+                      ),
+                    Text('주문 당시 가격 기준', style: AppText.small),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              SectionBox(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('배달 주소', style: AppText.bodyBold),
                     const SizedBox(height: 10),
                     Text(order.deliveryAddress, style: AppText.body),
                     const SizedBox(height: 4),
-                    Text(order.deliveryAddressDetail, style: AppText.small),
+                    Text(order.deliveryAddressDetail, style: AppText.caption),
                   ],
                 ),
               ),
@@ -80,7 +96,7 @@ class OrderDetailScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('요청사항', style: AppText.small),
+                      const Text('요청사항', style: AppText.bodyBold),
                       const SizedBox(height: 10),
                       if (order.requestStore != null) Text('가게 · ${order.requestStore}', style: AppText.body),
                       if (order.requestRider != null) Text('배달 · ${order.requestRider}', style: AppText.body),
@@ -102,14 +118,16 @@ class OrderDetailScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     AmountRow(label: '주문 금액', value: won(order.menuAmount)),
                     AmountRow(label: '배달비', value: won(order.deliveryFee)),
-                    AmountRow(
-                      label: status.isCanceledLike ? '환불 금액' : '총 결제 금액',
-                      value: won(order.totalPrice),
-                      emphasize: true,
-                    ),
+                    if (order.discountAmount > 0)
+                      AmountRow(label: '쿠폰 할인', value: '-${won(order.discountAmount)}'),
+                    AmountRow(label: '총 결제 금액', value: won(order.totalPrice), emphasize: true),
                   ],
                 ),
               ),
+              if (status.isCanceledLike) ...[
+                const SizedBox(height: 14),
+                RefundStatusCard(order: order), // 취소·거절 주문은 실제 환불 상태 (DUDU-103)
+              ],
             ],
           ),
           bottomNavigationBar: _bottom(context, order),
@@ -120,10 +138,11 @@ class OrderDetailScreen extends StatelessWidget {
 
   Widget? _bottom(BuildContext context, Order order) {
     if (order.status == OrderStatus.delivered) {
+      final reviewed = AppScope.of(context).app.hasReview(order);
       return BottomCta(
         child: PrimaryButton(
-          label: order.reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
-          onPressed: order.reviewed
+          label: reviewed ? '리뷰 작성 완료' : '리뷰 쓰기',
+          onPressed: reviewed
               ? null
               : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReviewWriteScreen(order: order))),
         ),

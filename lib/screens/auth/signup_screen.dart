@@ -4,7 +4,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
 import '../../state/app_scope.dart';
-import '../main_shell.dart';
+import 'login_screen.dart';
 
 /// USR-01_회원가입 (DUDU-13: 아이디·비밀번호·이름·닉네임·휴대폰)
 /// 형식은 화면에서 먼저 확인하고, 아이디·닉네임·휴대폰 중복은 가입할 때 서버가 알려 줌
@@ -88,7 +88,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
             phone: _phone.text,
           );
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const MainShell()), (_) => false);
+      // 가입 완료 → 로그인 화면 (아이디는 채워 둠)
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => LoginScreen(notice: '가입이 완료되었어요. 로그인해주세요.', initialLoginId: _loginId.text.trim()),
+        ),
+        (_) => false,
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {

@@ -94,3 +94,17 @@ test/                장바구니 규칙 · 주문 중복 방지 · 로그인 �
 `종류: 내용` 형식으로 쓴다. Jira 번호는 붙이지 않거나, 붙일 때는 `DUDU-` 없이 번호만 쓴다.
 예: `feat: 장바구니 화면`, `feat: 장바구니 화면 (#47)`, `fix: 주문 버튼 연타 방지`
 종류: `feat`(기능), `fix`(수정), `refactor`(구조 개선), `docs`(문서), `test`(테스트), `chore`(설정·빌드)
+
+## 카카오맵 (주소 위치 확인 화면)
+
+지도 키는 저장소에 올리지 않는다. 팀 톡방에서 키를 받아 아래대로 설정한다.
+
+1. `dart_defines.example.json`을 복사해 `dart_defines.json`으로 만들고 키를 채운다 (`dart_defines.json`은 gitignore 대상).
+2. 웹은 포트를 5050으로 고정해서 실행한다. 카카오 콘솔에 `http://localhost:5050`만 등록되어 있어 다른 포트에서는 지도가 뜨지 않는다.
+
+```
+flutter run -d chrome --web-port 5050 --dart-define-from-file=dart_defines.json
+```
+
+- 키 파일 없이 실행하면 기존 목업 지도(FakeMap)로 동작한다.
+- 같은 와이파이의 폰 브라우저로 볼 때는 `--web-hostname 0.0.0.0`, `--dart-define=API_BASE_URL=http://PC주소:8081`을 추가하고 카카오 콘솔 JS SDK 도메인에 `http://PC주소:5050`도 등록한다.
