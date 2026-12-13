@@ -159,27 +159,28 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     }
   }
 
-  // 96x96 로봇 아이콘 PNG (2배 크기로 그려서 지도에서 48px 정도로 보이게)
+    // 로봇 아이콘 PNG. size 하나로 전체 크기 조절 (96 → 56, 폰에서 너무 크게 보여서 줄임)
   static Future<Uint8List> _robotIconPng() async {
-    const size = 96.0;
+    const size = 56.0;
+    const border = size * 0.0625;                 // 테두리 두께 (원래 96에서 6 → 비율 유지)
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
     const center = Offset(size / 2, size / 2);
-    canvas.drawCircle(center, size / 2 - 2, Paint()..color = const Color(0x33191F28)); // 그림자
-    canvas.drawCircle(center, size / 2 - 6, Paint()..color = Colors.white);
+    canvas.drawCircle(center, size / 2 - 1, Paint()..color = const Color(0x33191F28)); // 그림자
+    canvas.drawCircle(center, size / 2 - border, Paint()..color = Colors.white);
     canvas.drawCircle(
       center,
-      size / 2 - 6,
+      size / 2 - border,
       Paint()
         ..color = AppColors.primary
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6,
+        ..strokeWidth = border,
     );
     const icon = Icons.smart_toy; // 로봇 얼굴 아이콘 (이모지는 웹에서 글꼴이 늦게 떠 빈칸이 될 수 있어 아이콘 글꼴 사용)
     final painter = TextPainter(
       text: TextSpan(
         text: String.fromCharCode(icon.codePoint),
-        style: TextStyle(fontSize: 52, fontFamily: icon.fontFamily, package: icon.fontPackage, color: AppColors.primary),
+        style: TextStyle(fontSize: size * 0.54, fontFamily: icon.fontFamily, package: icon.fontPackage, color: AppColors.primary),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
