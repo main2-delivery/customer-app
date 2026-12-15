@@ -183,7 +183,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                             children: [
                               const Text('🤖', style: TextStyle(fontSize: 20)),
                               const SizedBox(width: 10),
-                              Expanded(child: Text('로봇이 출발했어요! 곧 도착해요', style: AppText.caption.copyWith(
+                              Expanded(child: Text('로봇이 음식을 싣고 출발했어요', style: AppText.caption.copyWith(
                                   color: AppColors.textPrimary))),
                             ],
                           ),
@@ -398,7 +398,12 @@ class _TrackingSheet extends StatelessWidget {
     final toStore = (live?.phase ?? _robot?.phase) == 'TO_STORE';
     final seconds = live?.remainingSeconds;
     if (seconds != null) {
-      final arrive = seconds < 60 ? '곧 도착해요' : '도착까지 약 ${(seconds / 60).ceil()}분';
+      // 시연은 20배속이라 남은 시간이 1분 안쪽인 경우가 많아 초 단위로도 보여 줌 (EWMA 보정이 반영된 값)
+      final arrive = seconds <= 0
+          ? '곧 도착해요'
+          : seconds < 60
+              ? '도착까지 약 $seconds초'
+              : '도착까지 약 ${(seconds / 60).ceil()}분';
       return toStore ? '가게로 가는 중 · $arrive' : arrive;
     }
     final meters = _robot?.remainingMeters ?? order.remainingMeters;
