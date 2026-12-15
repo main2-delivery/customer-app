@@ -9,10 +9,11 @@ import 'store_detail_screen.dart';
 
 /// 가게 카드 (홈·검색·찜 공통) — 리디자인 시안 A: 위쪽 큰 사진 + 아래 정보
 class StoreCard extends StatelessWidget {
-  const StoreCard({super.key, required this.store, this.showFavorite = false});
+  const StoreCard({super.key, required this.store, this.showFavorite = false, this.timeDeal});
 
   final Store store;
   final bool showFavorite;
+  final TimeDeal? timeDeal; // 타임딜 가게 목록에서 넘김 → 가게 상세에서 반값 표시 (DUDU-113)
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +29,7 @@ class StoreCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(radius),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoreDetailScreen(store: store))),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoreDetailScreen(store: store, timeDeal: timeDeal))),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -12,6 +12,7 @@ import '../address/address_sheet.dart';
 import '../main_shell.dart';
 import '../notification/notification_screen.dart';
 import '../store/store_card.dart';
+import '../timedeal/timedeal_screen.dart';
 
 /// USR-03_홈 (리디자인 시안 A: 주황 헤더 + 겹치는 카테고리 카드)
 class HomeScreen extends StatefulWidget {
@@ -134,6 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       builder: (context, _) => _CategoryCard(categories: app.categories),
                     ),
                     const SizedBox(height: 20),
+                    const _TimeDealBanner(),
                     const _CouponBanner(),
                     const SizedBox(height: 28),
                     Row(
@@ -397,6 +399,85 @@ class _SortChip extends StatelessWidget {
               color: selected ? Colors.white : AppColors.textSecondary,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// 타임딜 배너 (DUDU-113). 타임딜이 없거나 못 불러오면 안 보임
+class _TimeDealBanner extends StatefulWidget {
+  const _TimeDealBanner();
+
+  @override
+  State<_TimeDealBanner> createState() => _TimeDealBannerState();
+}
+
+class _TimeDealBannerState extends State<_TimeDealBanner> {
+  TimeDeal? _deal;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final deal = await AppScope.of(context).api.getCurrentTimeDeal();
+      if (mounted) setState(() => _deal = deal);
+    } catch (_) {
+      // 배너는 부가 기능이라 실패하면 안 보여 줌
+    }
+  }
+
+  Future<void> _open() async {
+    final deal = _deal;
+    if (deal == null) return;
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TimeDealScreen(deal: deal)));
+    if (mounted) _load(); // 돌아오면 마감 여부 다시 확인
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final deal = _deal;
+    if (deal == null) return const SizedBox.shrink();
+    final String label;
+    final String buttonLabel;
+    if (deal.soldOut) {
+      label = '타임딜 · 마감';
+      buttonLabel = '마감';
+    } else if (deal.isOpen) {
+      label = '선착순 타임딜 · 진행 중';
+      buttonLabel = '보러가기';
+    } else {
+      label = '선착순 타임딜 · ${deal.startsAt == null ? '곧' : ampmTime(deal.startsAt!)} 시작';
+      buttonLabel = '곧 시작';
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: _DarkBanner(
+        label: label,
+        title: '${deal.brandKeyword} ${deal.menuKeyword} ${deal.discountPercent}%',
+        sub: deal.endsAt == null ? '' : '${ampmTime(deal.endsAt!)}까지',
+        trailing: SizedBox(
+          height: 48,
+          child: FilledButton(
+            onPressed: deal.isOpen ? _open : null,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: Colors.white.withValues(alpha: 0.16),
+              disabledForegroundColor: Colors.white70,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(buttonLabel, style: AppText.button),
           ),
         ),
       ),

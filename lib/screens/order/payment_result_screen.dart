@@ -72,10 +72,12 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         return;
       }
       if (!mounted) return;
+      // 타임딜 선착순에서 밀림 → 돈은 안 빠짐. 장바구니 그대로라 정가로 다시 주문 (DUDU-113)
+      final timeDealError = e.code?.startsWith('TIMEDEAL_') ?? false;
       setState(() {
         _confirming = false;
-        _errorTitle = '결제 승인에 실패했어요';
-        _errorMessage = e.message;
+        _errorTitle = timeDealError ? '타임딜 할인을 받지 못했어요' : '결제 승인에 실패했어요';
+        _errorMessage = timeDealError ? '${e.message}\n결제는 되지 않았어요. 장바구니에서 정가로 다시 주문할 수 있어요.' : e.message;
       });
     }
   }
