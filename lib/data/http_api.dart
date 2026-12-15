@@ -504,6 +504,36 @@ class HttpDdipApi implements DdipApi {
   // ---------------------------------------------------------------------------
 
   // ---------------------------------------------------------------------------
+  // 타임딜 (DUDU-113)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<TimeDeal?> getCurrentTimeDeal() async {
+    final json = await _send('GET', '/api/customer/timedeals/current');
+    if (json == null) return null; // 진행 중인 타임딜 없음
+    final data = json as Map<String, dynamic>;
+    return TimeDeal(
+      dealId: _int(data['dealId']),
+      brandKeyword: _str(data['brandKeyword']),
+      menuKeyword: _str(data['menuKeyword']),
+      discountPercent: _int(data['discountPercent']),
+      status: _str(data['status']),
+      startsAt: _date(data['startsAt']),
+      endsAt: _date(data['endsAt']),
+    );
+  }
+
+  @override
+  Future<List<Store>> getTimeDealStores(int dealId) async {
+    final data = await _send('GET', '/api/customer/timedeals/$dealId/stores') as List<dynamic>;
+    final stores = [for (final json in data.cast<Map<String, dynamic>>()) _storeFromList(json)];
+    for (final store in stores) {
+      _storeCache[store.storeId] = store;
+    }
+    return stores;
+  }
+
+  // ---------------------------------------------------------------------------
   // 선착순 쿠폰 (DUDU-41)
   // ---------------------------------------------------------------------------
 
@@ -805,6 +835,7 @@ class HttpDdipApi implements DdipApi {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   }) async {
     // 서버 요청사항은 한 칸이라 가게·배달 요청을 한 줄로 합침
     final note = [
@@ -821,6 +852,8 @@ class HttpDdipApi implements DdipApi {
       'expectedDeliveryFee': expectedDeliveryFee,
       // 쓸 쿠폰. 할인액은 서버가 계산 (쿠폰 검증 실패면 COUPON_* 에러, DUDU-41)
       'couponId': couponId,
+      // 타임딜 화면으로 들어와 담은 주문만 보냄. 반값 할인액·선착순 판정은 서버가 함 (DUDU-113)
+      'timeDealId': timeDealId,
     }) as Map<String, dynamic>;
     final orderId = _int(json['orderId']);
     // 결제대기면 토스 결제창으로. 같은 orderKey로 다시 눌렀는데 이미 결제된 주문이면 바로 추적 화면으로

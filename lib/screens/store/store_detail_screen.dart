@@ -10,10 +10,11 @@ import 'menu_detail_sheet.dart';
 
 /// USR-04_가게상세_메뉴 / 가게상세_리뷰 / 가게상세_장바구니담김
 class StoreDetailScreen extends StatefulWidget {
-  const StoreDetailScreen({super.key, required this.store, this.initialTab = 0});
+  const StoreDetailScreen({super.key, required this.store, this.initialTab = 0, this.timeDeal});
 
   final Store store;
   final int initialTab;
+  final TimeDeal? timeDeal; // 타임딜 화면으로 들어왔을 때만 (DUDU-113)
 
   @override
   State<StoreDetailScreen> createState() => _StoreDetailScreenState();
@@ -177,7 +178,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
               }
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: _MenuTile(store: store, menu: row as Menu),
+                child: _MenuTile(store: store, menu: row as Menu, timeDeal: widget.timeDeal),
               );
             },
           ),
@@ -456,10 +457,11 @@ class _TabLabel extends StatelessWidget {
 }
 
 class _MenuTile extends StatelessWidget {
-  const _MenuTile({required this.store, required this.menu});
+  const _MenuTile({required this.store, required this.menu, this.timeDeal});
 
   final Store store;
   final Menu menu;
+  final TimeDeal? timeDeal;
 
   @override
   Widget build(BuildContext context) {
@@ -481,7 +483,7 @@ class _MenuTile extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: disabled ? null : () => showMenuDetailSheet(context, store: store, menu: menu),
+          onTap: disabled ? null : () => showMenuDetailSheet(context, store: store, menu: menu, timeDeal: timeDeal),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -490,6 +492,15 @@ class _MenuTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // 타임딜 대상 메뉴 표시 (DUDU-113)
+                      if (!disabled && timeDeal != null && timeDeal!.matchesMenu(menu)) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(color: AppColors.dangerLight, borderRadius: BorderRadius.circular(8)),
+                          child: Text('타임딜 ${timeDeal!.discountPercent}%', style: AppText.small.copyWith(color: AppColors.danger, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
                       if (menu.isRepresentative) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -512,6 +523,12 @@ class _MenuTile extends StatelessWidget {
                       Row(
                         children: [
                           Text(menu.price == null ? '가격 문의' : won(menu.price!), style: AppText.price.copyWith(color: textColor)),
+                          // 타임딜 메뉴는 반값 가격도 같이 (1개만)
+                          if (!disabled && timeDeal != null && timeDeal!.matchesMenu(menu)) ...[
+                            const SizedBox(width: 8),
+                            Text('→ ${won(menu.price! - timeDeal!.discountOf(menu.price!))}',
+                                style: AppText.price.copyWith(color: AppColors.danger)),
+                          ],
                           if (disabled) ...[
                             const SizedBox(width: 8),
                             Container(

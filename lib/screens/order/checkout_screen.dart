@@ -138,6 +138,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         requestRider: _requestRider.text.trim().isEmpty ? null : _requestRider.text.trim(),
         expectedDeliveryFee: cart.deliveryFee, // 화면에 보인 배달팁 (다르면 서버가 409, DUDU-62)
         couponId: _appliedCoupon(cart.menuAmount)?.couponId, // 할인은 서버가 계산 (DUDU-41)
+        // 타임딜로 담은 대상 메뉴가 있을 때만. 반값·선착순 판정은 서버 (DUDU-113)
+        timeDealId: cart.timeDealDiscount > 0 ? cart.timeDeal?.dealId : null,
       );
       if (!mounted) return;
 
@@ -176,6 +178,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _selectedCouponId = null;
         await _loadCoupons();
       }
+      // 타임딜 마감·이미 참여 → 타임딜 빼고 정가로 다시 결제할 수 있게 (DUDU-113)
+      final timeDealError = e.code?.startsWith('TIMEDEAL_') ?? false;
+      if (timeDealError) cart.clearTimeDeal();
       if (!mounted) return;
       setState(() => _paying = false);
       // 그사이 가게가 없어졌으면 서버가 장바구니를 비움 (장바구니 조회 시) → 맞는 안내로 바꿈
@@ -191,7 +196,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ? '배달팁이 바뀌었어요'
                   : couponError
                       ? '쿠폰을 쓸 수 없어요'
-                      : '주문하지 못했어요',
+                      : timeDealError
+                          ? '타임딜 할인을 받을 수 없어요'
+                          : '주문하지 못했어요',
               style: AppText.subtitle),
           content: Text(message, style: AppText.caption),
           actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
@@ -211,7 +218,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final store = cart.store;
     final coupon = _appliedCoupon(cart.menuAmount);
     final discount = coupon?.discountFor(cart.menuAmount) ?? 0;
-    final total = cart.totalAmount - discount;
+    // 타임딜 반값 1개 (쿠폰과 합쳐 메뉴 금액을 넘지 않게, 서버와 같은 규칙)
+    final timeDealDiscount = min(cart.timeDealDiscount, cart.menuAmount - discount);
+    final total = cart.totalAmount - discount - timeDealDiscount;
     return Scaffold(
       appBar: const SubAppBar(title: '주문 · 결제'),
       body: ListView(
@@ -353,6 +362,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 AmountRow(label: '배달비', value: won(cart.deliveryFee)),
                 DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
                 if (discount > 0) AmountRow(label: '쿠폰 할인', value: '-${won(discount)}'),
+                if (timeDealDiscount > 0) AmountRow(label: '타임딜 할인 (1개)', value: '-${won(timeDealDiscount)}'),
                 const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider()),
                 AmountRow(label: '총 결제 금액', value: won(total), emphasize: true),
               ],

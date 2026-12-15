@@ -23,6 +23,30 @@ class CartController extends ChangeNotifier {
   /// 마지막으로 실패한 이유 (화면에서 토스트로 보여 줄 때)
   String? lastError;
 
+  // 타임딜 (DUDU-113): 타임딜 화면으로 들어간 가게에서 담았을 때만 기억 (검색·카테고리로 담으면 정가)
+  TimeDeal? _timeDeal;
+  int? _timeDealStoreId;
+
+  TimeDeal? get timeDeal => _timeDeal;
+
+  /// 반값이 될 메뉴 1개의 할인액 (화면용 예상값, 최종 금액은 서버가 계산)
+  int get timeDealDiscount {
+    final deal = _timeDeal;
+    if (deal == null) return 0;
+    for (final item in _cart.items) {
+      final price = item.menu.price;
+      if (price != null && deal.matchesMenu(item.menu)) return deal.discountOf(price);
+    }
+    return 0;
+  }
+
+  /// 타임딜 할인을 못 받게 됐을 때 (마감·이미 참여) → 정가로 주문
+  void clearTimeDeal() {
+    _timeDeal = null;
+    _timeDealStoreId = null;
+    notifyListeners();
+  }
+
   Store? get store => _store;
   List<CartItem> get items => List.unmodifiable(_cart.items);
   bool get isEmpty => _cart.items.isEmpty;
@@ -64,11 +88,16 @@ class CartController extends ChangeNotifier {
     }
   }
 
-  Future<AddToCartResult> add(Store store, Menu menu, int quantity, {bool clearExisting = false}) async {
+  /// [timeDeal]: 타임딜 화면으로 들어간 가게에서 담을 때만 넘김 (DUDU-113)
+  Future<AddToCartResult> add(Store store, Menu menu, int quantity, {bool clearExisting = false, TimeDeal? timeDeal}) async {
     if (!menu.canOrder || !store.isOpen) return AddToCartResult.unavailable;
     try {
       final snapshot = await api.addCartItem(store: store, menu: menu, quantity: quantity, clearExisting: clearExisting);
       _store = store;
+      if (timeDeal != null) {
+        _timeDeal = timeDeal;
+        _timeDealStoreId = store.storeId;
+      }
       await _apply(snapshot);
       lastError = null;
       return AddToCartResult.added;
@@ -98,6 +127,8 @@ class CartController extends ChangeNotifier {
   void reset() {
     _cart = CartSnapshot.empty;
     _store = null;
+    _timeDeal = null;
+    _timeDealStoreId = null;
     lastError = null;
     notifyListeners();
   }
@@ -115,6 +146,11 @@ class CartController extends ChangeNotifier {
   Future<void> _apply(CartSnapshot snapshot) async {
     _cart = snapshot;
     final storeId = snapshot.storeId;
+    // 장바구니가 비었거나 다른 가게로 바뀌면 타임딜도 끝 (DUDU-113)
+    if (storeId == null || storeId != _timeDealStoreId) {
+      _timeDeal = null;
+      _timeDealStoreId = null;
+    }
     if (storeId == null) {
       _store = null;
     } else if (_store?.storeId != storeId) {

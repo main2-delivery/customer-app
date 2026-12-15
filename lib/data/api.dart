@@ -94,6 +94,7 @@ abstract class DdipApi {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   });
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
@@ -122,6 +123,12 @@ abstract class DdipApi {
   Future<MyCoupon> issueCoupon(int eventId);
   /// 내 쿠폰함 (쓸 수 있는 것 먼저)
   Future<List<MyCoupon>> getMyCoupons();
+
+  // 타임딜 (DUDU-113)
+  /// 진행 중이거나 곧 시작할 타임딜 (없으면 null)
+  Future<TimeDeal?> getCurrentTimeDeal();
+  /// 타임딜 브랜드 가게 중 내 주소로 배달 가능한 곳 (가까운 순)
+  Future<List<Store>> getTimeDealStores(int dealId);
 
   // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
   Future<List<Store>> getFavorites();
@@ -352,6 +359,7 @@ class MockDdipApi implements DdipApi {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   }) async {
     await _delay(1500);
 
@@ -693,6 +701,13 @@ class MockDdipApi implements DdipApi {
     await _delay(150);
     return [..._myCoupons.where((c) => c.usable), ..._myCoupons.where((c) => !c.usable)];
   }
+
+  // ---------- 타임딜 (목: 진행 중인 타임딜 없음) ----------
+  @override
+  Future<TimeDeal?> getCurrentTimeDeal() async => null;
+
+  @override
+  Future<List<Store>> getTimeDealStores(int dealId) async => [];
 
   // ---------- 찜 (목) ----------
   final List<int> _favoriteIds = []; // 최신이 앞

@@ -646,3 +646,35 @@ class StoreSearchResult {
   final Map<int, List<String>> matchedMenus; // 가게 ID → 검색어와 일치한 메뉴 이름
   final String? correctedQuery; // 오타를 고쳐서 다시 찾았으면 고친 검색어 (예: 치킹 → 치킨)
 }
+
+/// 타임딜 선착순 반값 (DUDU-113). 남은 수량은 서버가 알려 주지 않음 (마감 여부만)
+class TimeDeal {
+  const TimeDeal({
+    required this.dealId,
+    required this.brandKeyword,
+    required this.menuKeyword,
+    required this.discountPercent,
+    required this.status,
+    this.startsAt,
+    this.endsAt,
+  });
+
+  final int dealId;
+  final String brandKeyword; // 예: BBQ
+  final String menuKeyword; // 예: 황금올리브
+  final int discountPercent; // 50 = 반값
+  final String status; // WAITING(시작 전) / OPEN(진행 중) / SOLD_OUT(마감)
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+
+  bool get isOpen => status == 'OPEN';
+  bool get soldOut => status == 'SOLD_OUT';
+
+  /// 타임딜 메뉴인지 (서버와 같은 규칙: 공백 빼고 대문자로 바꿔서 포함 여부)
+  bool matchesMenu(Menu menu) => _normalize(menu.menuName).contains(_normalize(menuKeyword));
+
+  /// 메뉴 1개 할인액 (서버와 같은 규칙: 10원 단위 버림)
+  int discountOf(int price) => price * discountPercent ~/ 100 ~/ 10 * 10;
+
+  static String _normalize(String value) => value.replaceAll(' ', '').toUpperCase();
+}
