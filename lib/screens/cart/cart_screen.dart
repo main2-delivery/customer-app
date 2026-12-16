@@ -39,7 +39,7 @@ class CartScreen extends StatelessWidget {
                     SectionBox(
                       padding: const EdgeInsets.all(14),
                       onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => StoreDetailScreen(store: store)),
+                        MaterialPageRoute(builder: (_) => StoreDetailScreen(store: store, timeDeal: cart.timeDeal)),
                       ),
                       child: Row(
                         children: [
@@ -81,7 +81,7 @@ class CartScreen extends StatelessWidget {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(16),
                         onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => StoreDetailScreen(store: store)),
+                          MaterialPageRoute(builder: (_) => StoreDetailScreen(store: store, timeDeal: cart.timeDeal)),
                         ),
                         child: SizedBox(
                           height: 50,
@@ -103,11 +103,12 @@ class CartScreen extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
                       child: Column(
                         children: [
-                          AmountRow(label: '주문 금액', value: won(cart.menuAmount)),
+                          // 타임딜로 담았으면 반값 1개를 뺀 금액 (DUDU-113)
+                          AmountRow(label: '주문 금액', value: won(cart.menuAmountAfterTimeDeal)),
                           AmountRow(label: '배달비', value: won(cart.deliveryFee)),
                           DeliveryFeeNote(level: cart.surgeLevel, baseFee: cart.baseDeliveryFee),
                           const SizedBox(height: 4),
-                          AmountRow(label: '총 결제 예정 금액', value: won(cart.totalAmount), emphasize: true),
+                          AmountRow(label: '총 결제 예정 금액', value: won(cart.totalAmountAfterTimeDeal), emphasize: true),
                         ],
                       ),
                     ),
@@ -120,7 +121,7 @@ class CartScreen extends StatelessWidget {
               : BottomCta(
                   caption: cart.blockReason,
                   child: PrimaryButton(
-                    label: '${won(cart.totalAmount)} 주문하기',
+                    label: '${won(cart.totalAmountAfterTimeDeal)} 주문하기',
                     onPressed: cart.orderable
                         ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CheckoutScreen()))
                         : null,
@@ -156,6 +157,7 @@ class _CartItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cart = AppScope.of(context).cart;
     final unavailable = !item.menu.canOrder;
+    final dealDiscount = cart.itemTimeDealDiscount(item); // 타임딜 반값 1개 (DUDU-113)
     return SectionBox(
       padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
       child: Row(
@@ -190,12 +192,25 @@ class _CartItemCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                Text(unavailable ? '품절 · 주문할 수 없어요' : '기본 · ${item.quantity}개',
+                Text(unavailable ? '품절 · 주문할 수 없어요' : '기본 · ${item.quantity}개${dealDiscount > 0 ? ' · 타임딜 1개 반값' : ''}',
                     style: AppText.caption.copyWith(color: unavailable ? AppColors.danger : AppColors.textSecondary)),
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: Text(won(item.itemAmount), style: AppText.price)),
+                    Expanded(
+                      child: dealDiscount == 0
+                          ? Text(won(item.itemAmount), style: AppText.price)
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // 원래 가격은 줄 긋고, 할인된 가격을 크게
+                                Text(won(item.itemAmount),
+                                    style: AppText.caption.copyWith(decoration: TextDecoration.lineThrough)),
+                                Text(won(item.itemAmount - dealDiscount),
+                                    style: AppText.price.copyWith(color: AppColors.danger)),
+                              ],
+                            ),
+                    ),
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: QuantityStepper(

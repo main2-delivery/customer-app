@@ -76,6 +76,11 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
   Widget build(BuildContext context) {
     final menu = widget.menu;
     final price = menu.price ?? 0;
+    // 타임딜 메뉴이고 장바구니에 아직 반값 메뉴가 없으면 1개 값만 할인해서 보여 줌 (DUDU-113)
+    final deal = widget.timeDeal;
+    final dealDiscount = deal != null && deal.matchesMenu(menu) && AppScope.of(context).cart.timeDealDiscount == 0
+        ? deal.discountOf(price)
+        : 0;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -120,7 +125,7 @@ class _MenuDetailSheetState extends State<_MenuDetailSheet> {
               ),
             ),
             const SizedBox(height: 20),
-            PrimaryButton(label: '${won(price * _quantity)} 담기', onPressed: _add),
+            PrimaryButton(label: '${won(price * _quantity - dealDiscount)} 담기', onPressed: _add),
           ],
         ),
       ),

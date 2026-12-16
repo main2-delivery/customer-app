@@ -670,11 +670,12 @@ class TimeDeal {
   bool get isOpen => status == 'OPEN';
   bool get soldOut => status == 'SOLD_OUT';
 
-  /// 타임딜 메뉴인지 (서버와 같은 규칙: 공백 빼고 대문자로 바꿔서 포함 여부)
-  bool matchesMenu(Menu menu) => _normalize(menu.menuName).contains(_normalize(menuKeyword));
+  /// 타임딜 메뉴인지 (서버와 같은 규칙: 공백·기호(™ 등) 빼고 대문자로 바꿔서 이름이 같아야 함)
+  /// 포함이 아니라 같음 → 키워드가 "황금올리브치킨"이면 "황금올리브치킨™양념"은 대상 아님
+  bool matchesMenu(Menu menu) => _normalize(menu.menuName) == _normalize(menuKeyword);
 
   /// 메뉴 1개 할인액 (서버와 같은 규칙: 10원 단위 버림)
   int discountOf(int price) => price * discountPercent ~/ 100 ~/ 10 * 10;
 
-  static String _normalize(String value) => value.replaceAll(' ', '').toUpperCase();
+  static String _normalize(String value) => value.replaceAll(RegExp(r'[^0-9A-Za-z가-힣]'), '').toUpperCase();
 }
