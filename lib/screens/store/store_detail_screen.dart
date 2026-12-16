@@ -83,11 +83,14 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       body: CustomScrollView(
         slivers: [
           if (_tab == 0) ...[
+            // 사진 + 가게 카드를 한 덩어리로 (따로 두면 스크롤 목록이 사진을 카드 위에 그려서 가게 이름이 가려짐)
             SliverToBoxAdapter(
-              child: SizedBox(height: 220, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
-            ),
-            SliverToBoxAdapter(
-              child: Transform.translate(offset: const Offset(0, -40), child: _StoreHeader(store: store)),
+              child: Column(
+                children: [
+                  SizedBox(height: 220, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
+                  Transform.translate(offset: const Offset(0, -40), child: _StoreHeader(store: store)),
+                ],
+              ),
             ),
           ],
           if (_tab == 1) const SliverToBoxAdapter(child: SizedBox(height: 16)),
@@ -122,7 +125,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
           if (cart.isEmpty || cart.store?.storeId != store.storeId) return const SizedBox.shrink();
           return BottomCta(
             child: PrimaryButton(
-              label: '${cart.totalCount}개 · ${won(cart.menuAmount)}  장바구니 보기',
+              label: '${cart.totalCount}개 · ${won(cart.menuAmountAfterTimeDeal)}  장바구니 보기',
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
             ),
           );

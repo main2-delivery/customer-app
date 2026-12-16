@@ -40,6 +40,23 @@ class CartController extends ChangeNotifier {
     return 0;
   }
 
+  /// 이 항목에 붙는 타임딜 할인 (반값이 되는 메뉴가 든 항목만, 나머지는 0)
+  int itemTimeDealDiscount(CartItem item) {
+    final deal = _timeDeal;
+    if (deal == null) return 0;
+    for (final i in _cart.items) {
+      final price = i.menu.price;
+      if (price != null && deal.matchesMenu(i.menu)) {
+        return i.cartItemId == item.cartItemId ? deal.discountOf(price) : 0;
+      }
+    }
+    return 0;
+  }
+
+  /// 타임딜 할인을 뺀 메뉴 금액·총 금액 (장바구니 화면용, 최종 금액은 서버가 계산)
+  int get menuAmountAfterTimeDeal => menuAmount - timeDealDiscount;
+  int get totalAmountAfterTimeDeal => totalAmount - timeDealDiscount;
+
   /// 타임딜 할인을 못 받게 됐을 때 (마감·이미 참여) → 정가로 주문
   void clearTimeDeal() {
     _timeDeal = null;

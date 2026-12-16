@@ -28,6 +28,8 @@ class HttpDdipApi implements DdipApi {
 
   /// 가게 목록에서 받은 가게 (장바구니·주문 화면에서 아이콘·거리 등을 채울 때 씀)
   final Map<int, Store> _storeCache = {};
+  // 메뉴 사진 (메뉴 번호 → 사진 주소). 서버 장바구니 응답에는 사진이 없어서 메뉴판에서 받은 값을 씀
+  final Map<int, String?> _menuImageCache = {};
 
   static const _timeout = Duration(seconds: 10);
   // 결제 승인은 서버가 토스 응답을 최대 30초 기다리므로(TossPaymentsClient readTimeout) 그보다 길게
@@ -482,6 +484,9 @@ class HttpDdipApi implements DdipApi {
   Future<List<Menu>> getMenus(int storeId) async {
     final data = await _send('GET', '/api/customer/stores/$storeId/menus') as List<dynamic>;
     final emoji = _storeCache[storeId]?.emoji ?? '🍽️';
+    for (final json in data.cast<Map<String, dynamic>>()) {
+      _menuImageCache[_int(json['menuId'])] = json['imageUrl'] as String?;   // 장바구니 사진용
+    }
     return [
       for (final json in data.cast<Map<String, dynamic>>())
         Menu(
@@ -756,6 +761,28 @@ class HttpDdipApi implements DdipApi {
   // 장바구니 (DUDU-21)
   // ---------------------------------------------------------------------------
 
+  // 장바구니 응답 → 화면용. 사진을 모르는 메뉴가 있으면 그 가게 메뉴판을 한 번 받아 사진을 채움
+  // (앱을 새로 켜고 가게에 들어가기 전에 장바구니부터 열어도 사진이 보이게)
+  Future<CartSnapshot> _cartWithImages(Object? data) async {
+    if (data is Map<String, dynamic>) {
+      final storeId = (data['storeId'] as num?)?.toInt();
+      final items = (data['items'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+      final missing = items.any((json) => !_menuImageCache.containsKey(_int(json['menuId'])));
+      if (storeId != null && missing) {
+        try {
+          await getMenus(storeId);
+        } on ApiException {
+          // 사진을 못 받아도 장바구니는 그대로 보여 줌 (이모지)
+        }
+        // 메뉴판에 없는 메뉴(삭제 등)는 사진 없음으로 기록 → 장바구니를 열 때마다 다시 받지 않게
+        for (final json in items) {
+          _menuImageCache.putIfAbsent(_int(json['menuId']), () => null);
+        }
+      }
+    }
+    return _cart(data);
+  }
+
   CartSnapshot _cart(Object? data) {
     if (data is! Map<String, dynamic>) return CartSnapshot.empty;
     final storeId = (data['storeId'] as num?)?.toInt();
@@ -792,17 +819,18 @@ class HttpDdipApi implements DdipApi {
         price: orderable || unitPrice > 0 ? unitPrice : null,
         emoji: emoji,
         isSoldOut: !orderable, // 품절·숨김·삭제·가격 없음이면 서버가 orderable=false
+        imageUrl: _menuImageCache[_int(json['menuId'])],   // 메뉴판에서 받아 둔 사진
       ),
     );
   }
 
   @override
-  Future<CartSnapshot> getCart() async => _cart(await _send('GET', '/api/customer/cart'));
+  Future<CartSnapshot> getCart() async => _cartWithImages(await _send('GET', '/api/customer/cart'));
 
   @override
   Future<CartSnapshot> addCartItem({required Store store, required Menu menu, required int quantity, bool clearExisting = false}) async {
     _storeCache.putIfAbsent(store.storeId, () => store);
-    return _cart(await _send('POST', '/api/customer/cart/items', body: {
+    return _cartWithImages(await _send('POST', '/api/customer/cart/items', body: {
       'menuId': menu.menuId,
       'quantity': quantity,
       'clearExisting': clearExisting,
@@ -811,11 +839,11 @@ class HttpDdipApi implements DdipApi {
 
   @override
   Future<CartSnapshot> changeCartQuantity(String cartItemId, int quantity) async =>
-      _cart(await _send('PUT', '/api/customer/cart/items/$cartItemId', body: {'quantity': quantity}));
+      _cartWithImages(await _send('PUT', '/api/customer/cart/items/$cartItemId', body: {'quantity': quantity}));
 
   @override
   Future<CartSnapshot> removeCartItem(String cartItemId) async =>
-      _cart(await _send('DELETE', '/api/customer/cart/items/$cartItemId'));
+      _cartWithImages(await _send('DELETE', '/api/customer/cart/items/$cartItemId'));
 
   @override
   Future<void> clearCart() => _send('DELETE', '/api/customer/cart');
