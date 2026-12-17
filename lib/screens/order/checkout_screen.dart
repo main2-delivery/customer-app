@@ -137,7 +137,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         requestStore: _requestStore.text.trim().isEmpty ? null : _requestStore.text.trim(),
         requestRider: _requestRider.text.trim().isEmpty ? null : _requestRider.text.trim(),
         expectedDeliveryFee: cart.deliveryFee, // 화면에 보인 배달팁 (다르면 서버가 409, DUDU-62)
-        couponId: _appliedCoupon(cart.menuAmount)?.couponId, // 할인은 서버가 계산 (DUDU-41)
+        // 타임딜 주문에는 쿠폰을 같이 쓸 수 없음 (DUDU-113 후속, 서버도 막음)
+        couponId: cart.timeDealDiscount > 0 ? null : _appliedCoupon(cart.menuAmount)?.couponId, // 할인은 서버가 계산 (DUDU-41)
         // 타임딜로 담은 대상 메뉴가 있을 때만. 반값·선착순 판정은 서버 (DUDU-113)
         timeDealId: cart.timeDealDiscount > 0 ? cart.timeDeal?.dealId : null,
       );
@@ -216,10 +217,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final scope = AppScope.of(context);
     final cart = scope.cart;
     final store = cart.store;
-    final coupon = _appliedCoupon(cart.menuAmount);
+    // 타임딜 할인이 있으면 쿠폰은 못 씀 (DUDU-113 후속, 서버와 같은 규칙)
+    final timeDealOn = cart.timeDealDiscount > 0;
+    final coupon = timeDealOn ? null : _appliedCoupon(cart.menuAmount);
     final discount = coupon?.discountFor(cart.menuAmount) ?? 0;
-    // 타임딜 반값 1개 (쿠폰과 합쳐 메뉴 금액을 넘지 않게, 서버와 같은 규칙)
-    final timeDealDiscount = min(cart.timeDealDiscount, cart.menuAmount - discount);
+    // 타임딜 반값 1개 (메뉴 금액을 넘지 않게)
+    final timeDealDiscount = min(cart.timeDealDiscount, cart.menuAmount);
     final total = cart.totalAmount - discount - timeDealDiscount;
     return Scaffold(
       appBar: const SubAppBar(title: '주문 · 결제'),
@@ -331,12 +334,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(height: 10),
           SectionBox(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            onTap: _paying || _coupons.isEmpty ? null : () => _pickCoupon(cart.menuAmount),
+            onTap: _paying || _coupons.isEmpty || timeDealOn ? null : () => _pickCoupon(cart.menuAmount),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    coupon != null
+                    timeDealOn
+                        ? '타임딜 주문은 쿠폰을 쓸 수 없어요'
+                        : coupon != null
                         ? '${coupon.name}  -${won(discount)}'
                         : _coupons.isEmpty
                             ? '사용 가능한 쿠폰이 없어요'
@@ -347,7 +352,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (_coupons.isNotEmpty) const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+                if (_coupons.isNotEmpty && !timeDealOn) const Icon(Icons.chevron_right, color: AppColors.textSecondary),
               ],
             ),
           ),
