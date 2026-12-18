@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import 'timedeal_memory.dart';
 
 enum AddToCartResult { added, storeMismatch, unavailable, quantityExceeded, failed }
 
@@ -61,6 +62,7 @@ class CartController extends ChangeNotifier {
   void clearTimeDeal() {
     _timeDeal = null;
     _timeDealStoreId = null;
+    clearTimeDealMemory();
     notifyListeners();
   }
 
@@ -96,6 +98,7 @@ class CartController extends ChangeNotifier {
     notifyListeners();
     try {
       await _apply(await api.getCart());
+      await _restoreTimeDeal();
       lastError = null;
     } on ApiException catch (e) {
       lastError = e.message;
@@ -114,6 +117,7 @@ class CartController extends ChangeNotifier {
       if (timeDeal != null) {
         _timeDeal = timeDeal;
         _timeDealStoreId = store.storeId;
+        saveTimeDealMemory(timeDeal.dealId, store.storeId); // 결제 페이지에 다녀와도 유지되게
       }
       await _apply(snapshot);
       lastError = null;
@@ -146,8 +150,32 @@ class CartController extends ChangeNotifier {
     _store = null;
     _timeDeal = null;
     _timeDealStoreId = null;
+    clearTimeDealMemory();
     lastError = null;
     notifyListeners();
+  }
+
+  /// 앱이 새로 켜졌을 때(웹 결제 페이지에 다녀온 경우 등) 기억해 둔 타임딜을 되살림
+  /// 같은 가게 장바구니이고, 그 타임딜이 아직 진행 중일 때만 (최종 판정은 주문·결제 때 서버가 함)
+  Future<void> _restoreTimeDeal() async {
+    if (_timeDeal != null) return;
+    final memory = loadTimeDealMemory();
+    if (memory == null) return;
+    if (_cart.storeId != memory.storeId) {
+      clearTimeDealMemory();
+      return;
+    }
+    try {
+      final deal = await api.getCurrentTimeDeal();
+      if (deal == null || deal.dealId != memory.dealId || deal.status != 'OPEN') {
+        clearTimeDealMemory(); // 끝났거나 마감 → 정가
+        return;
+      }
+      _timeDeal = deal;
+      _timeDealStoreId = memory.storeId;
+    } catch (_) {
+      // 못 받으면 이번엔 정가로 보이고, 다음 새로고침 때 다시 시도
+    }
   }
 
   Future<void> _run(Future<CartSnapshot> Function() action) async {
@@ -167,6 +195,10 @@ class CartController extends ChangeNotifier {
     if (storeId == null || storeId != _timeDealStoreId) {
       _timeDeal = null;
       _timeDealStoreId = null;
+    }
+    // 장바구니가 비었으면 기억해 둔 타임딜도 지움 (다른 가게로 바뀐 경우는 _restoreTimeDeal 에서 지움)
+    if (storeId == null) {
+      clearTimeDealMemory();
     }
     if (storeId == null) {
       _store = null;

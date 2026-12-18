@@ -5,13 +5,13 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
-import '../order/order_tracking_screen.dart';
+import '../../state/push_target.dart';
 
 /// 알림센터 (DUDU-93)
 ///
 /// - 주문 상태가 바뀔 때 서버가 남긴 알림을 최신순으로 보여 줌 (아래로 내리면 다음 20개)
 /// - 안 읽은 알림은 주황 점 + 굵은 제목
-/// - 누르면 읽음 처리하고 그 주문의 추적 화면으로 이동
+/// - 누르면 읽음 처리하고 종류에 맞는 화면으로 이동 (주문 추적·리뷰·쿠폰·타임딜)
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
 
@@ -85,7 +85,13 @@ class _NotificationScreenState extends State<NotificationScreen> {
       }
     }
     if (!mounted) return;
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: item.orderId)));
+    final messenger = ScaffoldMessenger.of(context);
+    await openPushTarget(
+      Navigator.of(context),
+      AppScope.of(context).api,
+      PushTarget(item.type, item.target),
+      onMessage: (message) => messenger.showSnackBar(SnackBar(content: Text(message))),
+    );
   }
 
   @override
@@ -129,8 +135,16 @@ class _NotificationTile extends StatelessWidget {
   final AppNotification item;
   final VoidCallback onTap;
 
-  // 주문 상태별 아이콘
+  // 종류·주문 상태별 아이콘
   String get _emoji {
+    switch (item.type) {
+      case 'REVIEW':
+        return '✍️';
+      case 'COUPON':
+        return '🎟️';
+      case 'TIMEDEAL':
+        return '⏰';
+    }
     switch (item.status) {
       case 'ACCEPTED':
         return '🧾';
