@@ -121,6 +121,10 @@ abstract class DdipApi {
   Future<List<CouponEvent>> getCouponEvents();
   /// 쿠폰 받기. 이미 받았으면 409 COUPON_ALREADY_ISSUED, 소진이면 410 COUPON_SOLD_OUT
   Future<MyCoupon> issueCoupon(int eventId);
+  /// 오픈 알림 신청 (시작 전 이벤트만). 시작 5분 전·시작할 때 푸시
+  Future<void> requestCouponNotify(int eventId);
+  /// 오픈 알림 취소
+  Future<void> cancelCouponNotify(int eventId);
   /// 내 쿠폰함 (쓸 수 있는 것 먼저)
   Future<List<MyCoupon>> getMyCoupons();
 
@@ -675,6 +679,18 @@ class MockDdipApi implements DdipApi {
   Future<List<CouponEvent>> getCouponEvents() async {
     await _delay(150);
     return [_mockEvent];
+  }
+
+  @override
+  Future<void> requestCouponNotify(int eventId) async {
+    await _delay(150);
+    _mockEvent = _mockEvent.copyWith(notifyRequested: true);
+  }
+
+  @override
+  Future<void> cancelCouponNotify(int eventId) async {
+    await _delay(150);
+    _mockEvent = _mockEvent.copyWith(notifyRequested: false);
   }
 
   @override

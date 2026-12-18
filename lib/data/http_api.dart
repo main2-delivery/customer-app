@@ -555,10 +555,19 @@ class HttpDdipApi implements DdipApi {
           totalQuantity: _int(json['totalQuantity']),
           remaining: _int(json['remaining']),
           issued: json['issued'] == true,
+          startsAt: _date(json['startsAt']),
           endsAt: _date(json['endsAt']),
+          open: json['open'] != false, // 예전 서버(필드 없음)는 진행 중만 내려줬으므로 true
+          notifyRequested: json['notifyRequested'] == true,
         ),
     ];
   }
+
+  @override
+  Future<void> requestCouponNotify(int eventId) => _send('POST', '/api/customer/coupon-events/$eventId/notify');
+
+  @override
+  Future<void> cancelCouponNotify(int eventId) => _send('DELETE', '/api/customer/coupon-events/$eventId/notify');
 
   @override
   Future<MyCoupon> issueCoupon(int eventId) async {

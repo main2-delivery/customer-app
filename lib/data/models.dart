@@ -573,7 +573,7 @@ class NotificationPage {
   final bool hasNext;
 }
 
-/// 진행 중인 선착순 쿠폰 이벤트 (홈 배너, DUDU-41)
+/// 선착순 쿠폰 이벤트 (홈 배너, DUDU-41). 진행 중이거나 곧 시작하는 것
 class CouponEvent {
   const CouponEvent({
     required this.eventId,
@@ -583,7 +583,10 @@ class CouponEvent {
     required this.totalQuantity,
     required this.remaining,
     required this.issued,
+    this.startsAt,
     this.endsAt,
+    this.open = true,
+    this.notifyRequested = false,
   });
 
   final int eventId;
@@ -593,11 +596,17 @@ class CouponEvent {
   final int totalQuantity;
   final int remaining; // 남은 수량
   final bool issued; // 내가 이미 받았는지
-  final DateTime? endsAt;
+  final DateTime? startsAt; // 받기 시작 시각
+  final DateTime? endsAt; // 받기 끝 시각
+  final bool open; // 지금 받을 수 있는 시간인지 (서버 시각 기준)
+  final bool notifyRequested; // 오픈 알림을 신청했는지
 
   bool get soldOut => remaining <= 0;
 
-  CouponEvent copyWith({int? remaining, bool? issued}) => CouponEvent(
+  /// 아직 시작 전 (오픈 알림 신청 가능)
+  bool get upcoming => !open && startsAt != null && DateTime.now().isBefore(endsAt ?? startsAt!);
+
+  CouponEvent copyWith({int? remaining, bool? issued, bool? open, bool? notifyRequested}) => CouponEvent(
         eventId: eventId,
         name: name,
         discountAmount: discountAmount,
@@ -605,7 +614,10 @@ class CouponEvent {
         totalQuantity: totalQuantity,
         remaining: remaining ?? this.remaining,
         issued: issued ?? this.issued,
+        startsAt: startsAt,
         endsAt: endsAt,
+        open: open ?? this.open,
+        notifyRequested: notifyRequested ?? this.notifyRequested,
       );
 }
 

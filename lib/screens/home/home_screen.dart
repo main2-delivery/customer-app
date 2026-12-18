@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,7 @@ import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
+import '../coupon/coupon_event_screen.dart';
 import '../main_shell.dart';
 import '../notification/notification_screen.dart';
 import '../store/store_card.dart';
@@ -485,7 +488,9 @@ class _TimeDealBannerState extends State<_TimeDealBanner> {
   }
 }
 
-// 선착순 쿠폰 배너 (DUDU-41). 진행 중인 이벤트가 없거나 못 불러오면 기존 배너
+// 선착순 쿠폰 배너 (DUDU-41)
+// 진행 중인 쿠폰 이벤트를 옆으로 넘기는 배너로 보여 주고, 누르면 쿠폰 화면(CouponEventScreen)에서 받음
+// 이벤트가 없거나 못 불러오면 기존 기본 배너
 class _CouponBanner extends StatefulWidget {
   const _CouponBanner();
 
@@ -494,9 +499,14 @@ class _CouponBanner extends StatefulWidget {
 }
 
 class _CouponBannerState extends State<_CouponBanner> {
-  CouponEvent? _event;
+  static const _height = 132.0;
+  static const _autoSlide = Duration(seconds: 4);
+
+  final PageController _controller = PageController();
+  List<CouponEvent> _events = const [];
+  int _index = 0;
   bool _started = false;
-  bool _issuing = false;
+  Timer? _timer;
 
   @override
   void didChangeDependencies() {
@@ -507,70 +517,173 @@ class _CouponBannerState extends State<_CouponBanner> {
     }
   }
 
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final events = await AppScope.of(context).api.getCouponEvents();
-      if (mounted) setState(() => _event = events.isEmpty ? null : events.first);
+      if (!mounted) return;
+      setState(() {
+        _events = events;
+        if (_index >= events.length) _index = 0;
+      });
+      _restartTimer();
     } catch (_) {
-      // 배너는 부가 기능이라 실패하면 기존 배너만 보여 줌
+      // 배너는 부가 기능이라 실패하면 기본 배너만 보여 줌
     }
   }
 
-  Future<void> _issue() async {
-    final event = _event;
-    if (event == null || _issuing || event.issued || event.soldOut) return;
-    setState(() => _issuing = true);
-    try {
-      await AppScope.of(context).api.issueCoupon(event.eventId);
-      if (!mounted) return;
-      setState(() => _event = event.copyWith(issued: true, remaining: event.remaining - 1));
-      showToast(context, '쿠폰을 받았어요! 마이 > 쿠폰함에서 확인할 수 있어요.');
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.code == 'COUPON_ALREADY_ISSUED') {
-        setState(() => _event = event.copyWith(issued: true));
-      } else if (e.code == 'COUPON_SOLD_OUT') {
-        setState(() => _event = event.copyWith(remaining: 0));
-      }
-      showToast(context, e.message);
-    } finally {
-      if (mounted) setState(() => _issuing = false);
-    }
+  // 2장 이상이면 몇 초마다 다음 장으로 (손으로 넘기면 그때부터 다시 셈)
+  void _restartTimer() {
+    _timer?.cancel();
+    if (_events.length < 2) return;
+    _timer = Timer.periodic(_autoSlide, (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final next = (_index + 1) % _events.length;
+      _controller.animateToPage(next, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
+    });
+  }
+
+  Future<void> _open(CouponEvent event) async {
+    _timer?.cancel();
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CouponEventScreen(event: event)));
+    if (mounted) _load(); // 돌아오면 남은 수량·받음 여부 다시 확인
   }
 
   @override
   Widget build(BuildContext context) {
-    final event = _event;
-    if (event == null) return const _Banner();
-    final String buttonLabel;
-    if (event.issued) {
-      buttonLabel = '받았어요';
-    } else if (event.soldOut) {
-      buttonLabel = '마감';
-    } else {
-      buttonLabel = '받기';
-    }
-    final active = !event.issued && !event.soldOut;
-    return _DarkBanner(
-      label: event.soldOut ? '선착순 쿠폰 · 마감' : '선착순 ${comma(event.totalQuantity)}장 · 남은 ${comma(event.remaining)}장',
-      title: '${won(event.discountAmount)} 할인 쿠폰',
-      sub: '${won(event.minOrderAmount)} 이상 주문 시',
-      trailing: SizedBox(
-        height: 48,
-        child: FilledButton(
-          onPressed: active && !_issuing ? _issue : null,
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-            disabledBackgroundColor: Colors.white.withValues(alpha: 0.16),
-            disabledForegroundColor: Colors.white70,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    if (_events.isEmpty) return const _Banner();
+    return SizedBox(
+      height: _height,
+      child: Stack(
+        children: [
+          // 웹에서도 마우스로 끌어 넘길 수 있게
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad},
+            ),
+            child: PageView.builder(
+              controller: _controller,
+              itemCount: _events.length,
+              onPageChanged: (i) {
+                setState(() => _index = i);
+                _restartTimer();
+              },
+              itemBuilder: (context, i) => _CouponSlide(event: _events[i], onTap: () => _open(_events[i])),
+            ),
           ),
-          child: _issuing
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text(buttonLabel, style: AppText.button),
+          // 오른쪽 아래 "1 / 3"
+          if (_events.length > 1)
+            Positioned(
+              right: 14,
+              bottom: 12,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text('${_index + 1} / ${_events.length}',
+                      style: AppText.small.copyWith(color: Colors.white, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// 배너 한 장: 위 작은 문구 + 이벤트 이름 + 크게 할인 금액, 오른쪽에 쿠폰 그림
+class _CouponSlide extends StatelessWidget {
+  const _CouponSlide({required this.event, required this.onTap});
+
+  final CouponEvent event;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final String top;
+    if (event.issued) {
+      top = '받은 쿠폰 · 주문할 때 바로 써요';
+    } else if (event.upcoming && event.startsAt != null) {
+      // 시작 전: "오후 5:00 오픈 · 10분 한정" (알림 신청했으면 표시)
+      final window = couponWindowLabel(event);
+      top = '${couponTime(event.startsAt!)} 오픈${window == null ? '' : ' · $window'}'
+          '${event.notifyRequested ? ' · 알림 신청됨' : ''}';
+    } else if (event.soldOut) {
+      top = '선착순 마감';
+    } else {
+      top = '선착순 ${comma(event.totalQuantity)}장 · ${comma(event.remaining)}장 남았어요!';
+    }
+    final dimmed = event.soldOut && !event.issued && !event.upcoming;
+    return Material(
+      color: dimmed ? AppColors.textSecondary : AppColors.textPrimary,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(top,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.caption.copyWith(color: AppColors.primarySoft, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(event.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.title.copyWith(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                    Text('${won(event.discountAmount)} 할인',
+                        style: AppText.title.copyWith(color: AppColors.primarySoft, fontSize: 22, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              _CouponTicket(issued: event.issued, upcoming: event.upcoming, notify: event.notifyRequested),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+// 오른쪽 쿠폰 그림 (그림 파일 없이 그림)
+class _CouponTicket extends StatelessWidget {
+  const _CouponTicket({required this.issued, this.upcoming = false, this.notify = false});
+
+  final bool issued;
+  final bool upcoming; // 시작 전
+  final bool notify; // 오픈 알림 신청함
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 72,
+      height: 72,
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(issued ? '✅' : upcoming ? (notify ? '🔔' : '⏰') : '🎟️', style: const TextStyle(fontSize: 26)),
+          const SizedBox(height: 2),
+          Text(issued ? '받음' : upcoming ? (notify ? '알림 ON' : '오픈 예정') : '쿠폰',
+              style: AppText.small.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w800)),
+        ],
       ),
     );
   }
