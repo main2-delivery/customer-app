@@ -658,8 +658,10 @@ class HttpDdipApi implements DdipApi {
         for (final n in list)
           AppNotification(
             notificationId: _int(n['notificationId']),
-            orderId: _int(n['orderId']),
-            status: _str(n['status']),
+            type: n['type'] == null ? 'ORDER' : _str(n['type']),
+            targetId: n['targetId'] == null ? null : _int(n['targetId']),
+            orderId: n['orderId'] == null ? null : _int(n['orderId']),
+            status: n['status'] == null ? null : _str(n['status']),
             title: _str(n['title']),
             body: _str(n['body']),
             read: n['read'] == true,
