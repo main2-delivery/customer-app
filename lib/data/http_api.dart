@@ -8,6 +8,7 @@ import 'api_config.dart';
 import 'http/client_factory.dart';
 import 'http/sse.dart';
 import 'models.dart';
+import 'voice_order.dart';
 
 /// 실제 백엔드(customer-server)와 통신하는 API
 ///
@@ -735,6 +736,21 @@ class HttpDdipApi implements DdipApi {
   @override
   Future<void> unregisterDevice(String fcmToken) =>
       _send('DELETE', '/api/customer/devices/${Uri.encodeComponent(fcmToken)}');
+
+  // ---------------------------------------------------------------------------
+  // 음성 주문 (STT 주문 자동화 에이전트)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId}) async {
+    final json = await _send(
+      'POST',
+      '/api/customer/voice-orders/parse',
+      body: {'text': text, 'storeId': storeId},
+      timeout: const Duration(seconds: 25), // 에이전트(LLM)가 몇 초 걸릴 수 있음
+    ) as Map<String, dynamic>;
+    return VoiceOrderDraft.fromJson(json);
+  }
 
   // ---------------------------------------------------------------------------
   // 주소 (DUDU-19)

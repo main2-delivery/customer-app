@@ -16,6 +16,7 @@ import '../main_shell.dart';
 import '../notification/notification_screen.dart';
 import '../store/store_card.dart';
 import '../timedeal/timedeal_screen.dart';
+import '../voice/voice_order_sheet.dart';
 
 /// USR-03_홈 (리디자인 시안 A: 주황 헤더 + 겹치는 카테고리 카드)
 class HomeScreen extends StatefulWidget {
@@ -258,6 +259,16 @@ class _Header extends StatelessWidget {
                           ),
                         ),
                       ),
+                      IconButton(
+                        onPressed: () => showVoiceOrderSheet(context),
+                        tooltip: '말로 주문하기',
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.18),
+                          fixedSize: const Size(44, 44),
+                        ),
+                        icon: const Icon(Icons.mic_none, size: 24, color: Colors.white),
+                      ),
+                      const SizedBox(width: 6),
                       _NotificationBell(count: unread, onTap: onBell),
                     ],
                   ),

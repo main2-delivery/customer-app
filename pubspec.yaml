@@ -43,6 +43,7 @@ dependencies:
   cached_network_image: ^3.4.1  # 폰 앱 사진 기기 캐시 (웹은 브라우저 캐시)
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
+  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:
