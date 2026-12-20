@@ -187,6 +187,7 @@ class HttpDdipApi implements DdipApi {
       loginId: _str(json['loginId']),
       nickname: _str(json['nickname']),
       name: json['name'] as String?,
+      profileEmoji: json['profileEmoji'] as String?,
     );
   }
 
@@ -207,6 +208,8 @@ class HttpDdipApi implements DdipApi {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false,
+    bool nightPush = false,
   }) async {
     final data = await _send('POST', '${_authPath}signup', body: {
       'loginId': loginId.trim(),
@@ -214,6 +217,8 @@ class HttpDdipApi implements DdipApi {
       'name': name.trim(),
       'nickname': nickname.trim(),
       'phone': phone.trim(),
+      'marketingPush': marketingPush,
+      'nightPush': marketingPush && nightPush,
     });
     final json = data is Map<String, dynamic> ? data : const <String, dynamic>{};
     return User(
@@ -676,6 +681,51 @@ class HttpDdipApi implements DdipApi {
   @override
   Future<void> markNotificationRead(int notificationId) =>
       _send('PATCH', '/api/customer/notifications/$notificationId/read');
+
+  // ---------------------------------------------------------------------------
+  // 마이 > 설정 (알림 수신 설정 V17, 프로필·비밀번호)
+  // ---------------------------------------------------------------------------
+
+  NotificationSettings _settingsFrom(Object? data) {
+    final json = data as Map<String, dynamic>;
+    return NotificationSettings(
+      orderPush: json['orderPush'] != false,
+      reviewPush: json['reviewPush'] != false,
+      marketingPush: json['marketingPush'] == true,
+      nightPush: json['nightPush'] == true,
+      marketingPushAt: _date(json['marketingPushAt']),
+      nightPushAt: _date(json['nightPushAt']),
+    );
+  }
+
+  @override
+  Future<NotificationSettings> getNotificationSettings() async =>
+      _settingsFrom(await _send('GET', '/api/customer/me/notification-settings'));
+
+  @override
+  Future<NotificationSettings> updateNotificationSettings(
+      {bool? orderPush, bool? reviewPush, bool? marketingPush, bool? nightPush}) async {
+    final body = <String, Object>{
+      'orderPush': ?orderPush, // null 이면 항목을 아예 안 넣음 (바꿀 것만 전송)
+      'reviewPush': ?reviewPush,
+      'marketingPush': ?marketingPush,
+      'nightPush': ?nightPush,
+    };
+    return _settingsFrom(await _send('PATCH', '/api/customer/me/notification-settings', body: body));
+  }
+
+  @override
+  Future<User> updateProfile({String? nickname, String? profileEmoji}) async {
+    final body = <String, Object>{
+      'nickname': ?nickname?.trim(),
+      'profileEmoji': ?profileEmoji,
+    };
+    return _userFrom(await _send('PATCH', '/api/customer/me/profile', body: body));
+  }
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) =>
+      _send('PATCH', '/api/customer/me/password', body: {'currentPassword': currentPassword, 'newPassword': newPassword});
 
   // 토큰에 ':' 같은 문자가 있어서 주소에 넣을 때 인코딩
   @override

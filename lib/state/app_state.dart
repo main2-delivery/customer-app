@@ -75,8 +75,24 @@ class AppState extends ChangeNotifier {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false,
+    bool nightPush = false,
   }) async {
-    await api.signUp(loginId: loginId, password: password, name: name, nickname: nickname, phone: phone);
+    await api.signUp(
+      loginId: loginId,
+      password: password,
+      name: name,
+      nickname: nickname,
+      phone: phone,
+      marketingPush: marketingPush,
+      nightPush: nightPush,
+    );
+  }
+
+  /// 닉네임·프로필 이모지 변경 → 마이·리뷰 화면에 바로 반영
+  Future<void> updateProfile({String? nickname, String? profileEmoji}) async {
+    user = await api.updateProfile(nickname: nickname, profileEmoji: profileEmoji);
+    notifyListeners();
   }
 
   /// 사용자가 누른 로그아웃: 이 기기 푸시 해제 → 서버 쿠키·리프레시 폐기 + 화면 상태 비움

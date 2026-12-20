@@ -24,6 +24,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _phone = TextEditingController();
 
   bool _loading = false;
+  // [선택] 혜택 알림 수신 동의 (광고성). 야간은 혜택에 동의했을 때만 고를 수 있음
+  bool _marketingPush = false;
+  bool _nightPush = false;
   String? _serverError; // 서버가 알려 준 실패 이유 (중복 등)
   String? _serverErrorCode;
 
@@ -86,6 +89,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
             name: _name.text,
             nickname: _nickname.text,
             phone: _phone.text,
+            marketingPush: _marketingPush,
+            nightPush: _marketingPush && _nightPush,
           );
       if (!mounted) return;
       // 가입 완료 → 로그인 화면 (아이디는 채워 둠)
@@ -163,10 +168,74 @@ class _SignUpScreenState extends State<SignUpScreen> {
             errorText: _phoneError,
             onChanged: (_) => setState(_clearServerError),
           ),
+          const SizedBox(height: 28),
+          _ConsentCheck(
+            title: '[선택] 혜택 알림 수신 동의',
+            description: '선착순 쿠폰·타임딜 같은 혜택 소식을 알림으로 받아요. (광고성 정보)',
+            value: _marketingPush,
+            onChanged: (v) => setState(() {
+              _marketingPush = v;
+              if (!v) _nightPush = false;
+            }),
+          ),
+          _ConsentCheck(
+            title: '[선택] 야간 혜택 알림 수신 동의',
+            description: '밤 9시~아침 8시에도 혜택 소식을 받아요.',
+            value: _marketingPush && _nightPush,
+            onChanged: _marketingPush ? (v) => setState(() => _nightPush = v) : null,
+          ),
+          const SizedBox(height: 4),
+          Text('동의하지 않아도 가입할 수 있고, 마이 > 설정에서 언제든 바꿀 수 있어요.', style: AppText.small),
         ],
       ),
       bottomNavigationBar: BottomCta(
         child: PrimaryButton(label: '가입하기', loading: _loading, onPressed: _canSubmit ? _submit : null),
+      ),
+    );
+  }
+}
+
+/// 선택 동의 체크 한 줄 (비활성이면 흐리게)
+class _ConsentCheck extends StatelessWidget {
+  const _ConsentCheck({required this.title, required this.description, required this.value, required this.onChanged});
+
+  final String title;
+  final String description;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onChanged != null;
+    return InkWell(
+      onTap: enabled ? () => onChanged!(!value) : null,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Checkbox(
+              value: value,
+              onChanged: enabled ? (v) => onChanged!(v ?? false) : null,
+              activeColor: AppColors.primary,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppText.bodyBold.copyWith(color: enabled ? null : AppColors.textTertiary)),
+                    const SizedBox(height: 2),
+                    Text(description, style: AppText.small),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

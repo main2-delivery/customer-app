@@ -8,6 +8,8 @@ import '../auth/login_screen.dart';
 import '../main_shell.dart';
 import '../review/my_reviews_screen.dart';
 import 'coupon_box_screen.dart';
+import 'profile_edit_screen.dart';
+import 'settings_screen.dart';
 
 /// USR-03_마이
 class MyScreen extends StatelessWidget {
@@ -24,8 +26,17 @@ class MyScreen extends StatelessWidget {
           builder: (context, _) => ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
-              Text('마이 띱', style: AppText.headline.copyWith(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(child: Text('마이 띱', style: AppText.headline.copyWith(fontWeight: FontWeight.w800))),
+                  IconButton(
+                    tooltip: '설정',
+                    icon: const Icon(Icons.settings_outlined, size: 26),
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -39,7 +50,7 @@ class MyScreen extends StatelessWidget {
                       height: 56,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
-                      child: const Text('🤖', style: TextStyle(fontSize: 28)),
+                      child: Text(app.user?.emoji ?? '🤖', style: const TextStyle(fontSize: 28)),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -51,6 +62,21 @@ class MyScreen extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(app.user?.loginId ?? '', style: AppText.caption.copyWith(color: const Color(0xFFFFE3D6))),
                         ],
+                      ),
+                    ),
+                    // 프로필 꾸미기 (이모지·닉네임)
+                    Material(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileEditScreen())),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          child: Text('꾸미기',
+                              style: AppText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
+                        ),
                       ),
                     ),
                   ],

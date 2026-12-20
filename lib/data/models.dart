@@ -3,13 +3,73 @@
 library;
 
 class User {
-  const User({required this.userId, required this.loginId, required this.nickname, this.name, this.phone});
+  const User({
+    required this.userId,
+    required this.loginId,
+    required this.nickname,
+    this.name,
+    this.phone,
+    this.profileEmoji,
+  });
+
+  /// 프로필 이모지를 고르지 않았을 때
+  static const defaultEmoji = '🤖';
 
   final int userId;
   final String loginId; // 로그인 아이디 (영문 소문자·숫자 4~20자)
   final String nickname;
   final String? name;
   final String? phone;
+  final String? profileEmoji; // 프로필 꾸미기 (null 이면 기본)
+
+  String get emoji => (profileEmoji == null || profileEmoji!.isEmpty) ? defaultEmoji : profileEmoji!;
+
+  User copyWith({String? nickname, String? profileEmoji}) => User(
+        userId: userId,
+        loginId: loginId,
+        nickname: nickname ?? this.nickname,
+        name: name,
+        phone: phone,
+        profileEmoji: profileEmoji ?? this.profileEmoji,
+      );
+}
+
+/// 알림 수신 설정 (마이 > 설정, V17)
+/// - 서비스 알림: 주문·배달현황, 리뷰 작성 요청 (기본 켜짐)
+/// - 혜택 알림(광고성): 동의한 사람만. 야간(21~08시)은 따로 동의 (기본 꺼짐)
+class NotificationSettings {
+  const NotificationSettings({
+    required this.orderPush,
+    required this.reviewPush,
+    required this.marketingPush,
+    required this.nightPush,
+    this.marketingPushAt,
+    this.nightPushAt,
+  });
+
+  final bool orderPush;
+  final bool reviewPush;
+  final bool marketingPush;
+  final bool nightPush;
+  final DateTime? marketingPushAt; // 혜택 동의·철회 시각 (처리 결과 안내용)
+  final DateTime? nightPushAt;
+
+  NotificationSettings copyWith({
+    bool? orderPush,
+    bool? reviewPush,
+    bool? marketingPush,
+    bool? nightPush,
+    DateTime? marketingPushAt,
+    DateTime? nightPushAt,
+  }) =>
+      NotificationSettings(
+        orderPush: orderPush ?? this.orderPush,
+        reviewPush: reviewPush ?? this.reviewPush,
+        marketingPush: marketingPush ?? this.marketingPush,
+        nightPush: nightPush ?? this.nightPush,
+        marketingPushAt: marketingPushAt ?? this.marketingPushAt,
+        nightPushAt: nightPushAt ?? this.nightPushAt,
+      );
 }
 
 class StoreCategory {
