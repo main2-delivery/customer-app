@@ -23,7 +23,18 @@ abstract class DdipApi {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false, // [선택] 혜택 알림 수신 동의
+    bool nightPush = false, // [선택] 야간 혜택 알림 수신 동의 (혜택 동의 시에만 반영)
   });
+
+  // 마이 > 설정 (알림 수신 설정 V17, 프로필·비밀번호)
+  Future<NotificationSettings> getNotificationSettings();
+  /// 바꿀 항목만 보냄. 혜택을 끄면 서버가 야간도 같이 끔. 혜택 없이 야간만 켜면 400 NIGHT_PUSH_REQUIRES_MARKETING
+  Future<NotificationSettings> updateNotificationSettings({bool? orderPush, bool? reviewPush, bool? marketingPush, bool? nightPush});
+  /// 닉네임·프로필 이모지 변경. 닉네임이 겹치면 409 AUTH_NICKNAME_DUPLICATED
+  Future<User> updateProfile({String? nickname, String? profileEmoji});
+  /// 현재 비밀번호 확인 후 변경 (다른 기기는 로그아웃됨)
+  Future<void> changePassword({required String currentPassword, required String newPassword});
 
   /// 로그인이 풀렸을 때(재발급까지 실패) 불림 → 로그인 화면으로 보냄 (main.dart에서 연결)
   void Function()? onUnauthorized;
@@ -194,12 +205,71 @@ class MockDdipApi implements DdipApi {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false,
+    bool nightPush = false,
   }) async {
     await _delay(500);
     if (!_takenLoginIds.add(loginId.trim())) {
       throw ApiException('이미 사용 중인 아이디예요.', code: 'AUTH_LOGIN_ID_DUPLICATED');
     }
+    final now = DateTime.now();
+    _settings = _settings.copyWith(
+      marketingPush: marketingPush,
+      nightPush: marketingPush && nightPush,
+      marketingPushAt: marketingPush ? now : null,
+      nightPushAt: marketingPush && nightPush ? now : null,
+    );
     return User(userId: 2, loginId: loginId.trim(), nickname: nickname, name: name, phone: phone);
+  }
+
+  // ---------- 마이 > 설정 (목) ----------
+  NotificationSettings _settings =
+      const NotificationSettings(orderPush: true, reviewPush: true, marketingPush: false, nightPush: false);
+
+  @override
+  Future<NotificationSettings> getNotificationSettings() async {
+    await _delay(150);
+    return _settings;
+  }
+
+  @override
+  Future<NotificationSettings> updateNotificationSettings(
+      {bool? orderPush, bool? reviewPush, bool? marketingPush, bool? nightPush}) async {
+    await _delay(200);
+    final now = DateTime.now();
+    var s = _settings.copyWith(orderPush: orderPush, reviewPush: reviewPush);
+    if (marketingPush != null && marketingPush != s.marketingPush) {
+      s = s.copyWith(marketingPush: marketingPush, marketingPushAt: now);
+    }
+    if (marketingPush == false && s.nightPush) {
+      s = s.copyWith(nightPush: false, nightPushAt: now);
+    }
+    if (nightPush != null) {
+      if (nightPush && !s.marketingPush) {
+        throw ApiException('야간 혜택 알림은 혜택 알림에 먼저 동의해야 해요.', code: 'NIGHT_PUSH_REQUIRES_MARKETING');
+      }
+      if (nightPush != s.nightPush) s = s.copyWith(nightPush: nightPush, nightPushAt: now);
+    }
+    return _settings = s;
+  }
+
+  @override
+  Future<User> updateProfile({String? nickname, String? profileEmoji}) async {
+    await _delay(300);
+    final user = _currentUser;
+    if (user == null) throw ApiException('로그인이 필요해요.', code: 'AUTH_TOKEN_INVALID');
+    if (nickname != null && nickname.trim() == '중복닉네임') {
+      throw ApiException('이미 사용 중인 닉네임입니다.', code: 'AUTH_NICKNAME_DUPLICATED');
+    }
+    return _currentUser = user.copyWith(nickname: nickname?.trim(), profileEmoji: profileEmoji);
+  }
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    await _delay(400);
+    if (currentPassword == newPassword) {
+      throw ApiException('지금 비밀번호와 다른 비밀번호를 입력해 주세요.', code: 'PASSWORD_SAME_AS_CURRENT');
+    }
   }
 
   @override

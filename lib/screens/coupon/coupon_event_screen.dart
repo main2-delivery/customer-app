@@ -8,6 +8,7 @@ import '../../core/widgets.dart';
 import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
+import '../my/consent_dialogs.dart';
 import '../my/coupon_box_screen.dart';
 
 /// 선착순 쿠폰 이벤트 상세 (홈 배너를 누르면 들어옴, DUDU-41)
@@ -66,7 +67,8 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
         if (e.eventId == _event.eventId) latest = e;
       }
       if (!mounted || latest == null) return;
-      setState(() => _event = latest);
+      final found = latest; // 클로저 안에서는 null 검사가 이어지지 않아서 지역 변수로 받음
+      setState(() => _event = found);
       if (latest.upcoming) {
         // 서버는 아직 시작 전 → 몇 초 뒤 다시
         Future.delayed(const Duration(seconds: 2), () {
@@ -107,10 +109,11 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
   }
 
   // 오픈 알림 신청·취소
-  Future<void> _toggleNotify() async {
+  Future<void> _toggleNotify({bool retried = false}) async {
     final event = _event;
     if (_busy || !event.upcoming) return;
     final turnOn = !event.notifyRequested;
+    var askConsent = false;
     setState(() => _busy = true);
     try {
       final api = AppScope.of(context).api;
@@ -123,11 +126,20 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
       setState(() => _event = event.copyWith(notifyRequested: turnOn));
       showToast(context, turnOn ? '오픈 5분 전과 오픈할 때 알려 드릴게요.' : '오픈 알림을 취소했어요.');
     } on ApiException catch (e) {
-      if (mounted) showToast(context, e.message);
+      // 혜택 알림(광고성) 동의를 안 했으면 → 동의 받고 한 번만 다시 신청
+      if (e.code == 'COUPON_NOTIFY_CONSENT_REQUIRED' && !retried) {
+        askConsent = true;
+      } else if (mounted) {
+        showToast(context, e.message);
+      }
     } catch (_) {
       if (mounted) showToast(context, '잠시 후 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+    if (askConsent && mounted) {
+      final agreed = await requestMarketingConsent(context, reason: '쿠폰 오픈 알림을 받으려면');
+      if (agreed && mounted) await _toggleNotify(retried: true);
     }
   }
 
