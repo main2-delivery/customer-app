@@ -594,9 +594,12 @@ String categoryEmoji(String name) {
 }
 
 /// 알림센터 한 줄 (DUDU-93). Flutter의 Notification과 이름이 겹쳐서 AppNotification
+/// 공통 발송 이후: 주문 말고도 리뷰 요청·쿠폰·타임딜 알림이 들어옴 (type + targetId)
 class AppNotification {
   const AppNotification({
     required this.notificationId,
+    this.type = 'ORDER',
+    this.targetId,
     required this.orderId,
     required this.status,
     required this.title,
@@ -606,8 +609,13 @@ class AppNotification {
   });
 
   final int notificationId;
-  final int orderId; // 누르면 이 주문의 추적 화면으로
-  final String status; // 알림 당시 주문 상태 (ACCEPTED 등)
+  final String type; // ORDER / REVIEW / COUPON / TIMEDEAL
+  final int? targetId; // 누르면 갈 대상 번호 (주문·쿠폰 이벤트·타임딜)
+  final int? orderId; // 주문 알림만 (그 외는 null)
+  final String? status; // 주문 알림만: 알림 당시 주문 상태 (ACCEPTED 등)
+
+  /// 누르면 갈 대상 번호 (예전 알림은 targetId 가 없어서 주문 번호)
+  int get target => targetId ?? orderId ?? 0;
   final String title;
   final String body;
   final bool read;
@@ -615,6 +623,8 @@ class AppNotification {
 
   AppNotification copyWith({bool? read}) => AppNotification(
         notificationId: notificationId,
+        type: type,
+        targetId: targetId,
         orderId: orderId,
         status: status,
         title: title,

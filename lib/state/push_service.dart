@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/api.dart';
+import 'push_target.dart';
 
 /// 푸시 알림 (FCM, DUDU-93)
 ///
@@ -87,38 +88,31 @@ class PushService {
   }
 
   /// 푸시를 눌러 앱이 열렸을 때 / 앱을 보고 있을 때 온 푸시 처리
-  /// - [onOpen]: 푸시를 눌렀을 때 그 주문 번호로 화면 이동
+  /// - [onOpen]: 푸시를 눌렀을 때 type 에 맞는 화면으로 이동 (주문·리뷰·쿠폰·타임딜)
   /// - [onForeground]: 앱을 보고 있을 때는 안드로이드가 알림을 안 띄워서 앱 안에서 보여 줌
   void listen({
-    required void Function(int orderId) onOpen,
-    required void Function(String title, String body, int? orderId) onForeground,
+    required void Function(PushTarget target) onOpen,
+    required void Function(String title, String body, PushTarget? target) onForeground,
   }) {
     if (!_ready) return;
 
     // 앱이 꺼져 있다가 푸시를 눌러 켜진 경우
     FirebaseMessaging.instance.getInitialMessage().then((message) {
-      final orderId = _orderId(message);
-      if (orderId != null) onOpen(orderId);
+      final target = PushTarget.fromData(message?.data);
+      if (target != null) onOpen(target);
     });
 
     // 앱이 뒤에 있다가 푸시를 눌러 앞으로 나온 경우
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      final orderId = _orderId(message);
-      if (orderId != null) onOpen(orderId);
+      final target = PushTarget.fromData(message.data);
+      if (target != null) onOpen(target);
     });
 
     // 앱을 보고 있을 때 온 푸시
     FirebaseMessaging.onMessage.listen((message) {
       final notification = message.notification;
       if (notification == null) return;
-      onForeground(notification.title ?? '', notification.body ?? '', _orderId(message));
+      onForeground(notification.title ?? '', notification.body ?? '', PushTarget.fromData(message.data));
     });
-  }
-
-  // 서버가 푸시 data 에 넣어 보낸 주문 번호
-  int? _orderId(RemoteMessage? message) {
-    final value = message?.data['orderId'];
-    if (value == null) return null;
-    return int.tryParse(value.toString());
   }
 }

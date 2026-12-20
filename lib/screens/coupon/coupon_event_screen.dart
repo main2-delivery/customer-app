@@ -67,9 +67,9 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
         if (e.eventId == _event.eventId) latest = e;
       }
       if (!mounted || latest == null) return;
-      final found = latest; // 클로저 안에서는 null 검사가 이어지지 않아서 지역 변수로 받음
+      final found = latest; // 람다 안에서는 null 아님이 유지되지 않아서 지역 변수로 받음
       setState(() => _event = found);
-      if (latest.upcoming) {
+      if (found.upcoming) {
         // 서버는 아직 시작 전 → 몇 초 뒤 다시
         Future.delayed(const Duration(seconds: 2), () {
           _refreshingAtOpen = false;

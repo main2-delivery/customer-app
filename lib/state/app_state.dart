@@ -6,6 +6,7 @@ import '../data/api.dart';
 import '../data/models.dart';
 import 'cart_controller.dart';
 import 'push_service.dart';
+import 'push_target.dart';
 
 /// 로그인 사용자, 카테고리, 주소, 찜, 주문, 리뷰 상태
 class AppState extends ChangeNotifier {
@@ -29,8 +30,8 @@ class AppState extends ChangeNotifier {
 
   bool get isLoggedIn => user != null;
 
-  /// 앱이 꺼진 상태에서 푸시를 눌러 켰는데 아직 로그인 전일 때, 로그인 뒤 열 주문 번호
-  int? pendingOrderId;
+  /// 앱이 꺼진 상태에서 푸시를 눌러 켰는데 아직 로그인 전일 때, 로그인 뒤 열 곳 (주문·리뷰·쿠폰·타임딜)
+  PushTarget? pendingTarget;
 
   Address? get defaultAddress {
     for (final a in addresses) {
