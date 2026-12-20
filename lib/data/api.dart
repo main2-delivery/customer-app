@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'mock_data.dart';
 import 'models.dart';
+import 'voice_order.dart';
 
 /// 가게 목록 한 번에 받는 개수 (홈 무한 스크롤)
 const storePageSize = 20;
@@ -163,6 +164,11 @@ abstract class DdipApi {
   /// 푸시 받을 기기 토큰 등록 (로그인 후) · 해제 (로그아웃 전)
   Future<void> registerDevice(String fcmToken);
   Future<void> unregisterDevice(String fcmToken);
+
+  // 음성 주문 (STT 주문 자동화 에이전트)
+  /// 말한 문장 → 장바구니 초안. 가게 화면에서 말했으면 [storeId]도 (그 가게 메뉴 안에서만 찾음)
+  /// 담기·결제는 사용자가 확인한 뒤 기존 장바구니 API로
+  Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId});
 }
 
 class MockDdipApi implements DdipApi {
@@ -916,6 +922,12 @@ class MockDdipApi implements DdipApi {
 
   @override
   Future<void> unregisterDevice(String fcmToken) async {}
+
+  @override
+  Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId}) async {
+    await _delay(800);
+    return const VoiceOrderDraft(status: 'NOT_UNDERSTOOD', items: [], menuAmount: 0, unmatched: []);
+  }
 }
 
 class ApiException implements Exception {

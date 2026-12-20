@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- 푸시 알림 표시 (안드로이드 13 이상은 사용자 허락 필요, DUDU-93) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 음성 주문: 마이크 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="띱"
         android:name="${applicationName}"
@@ -45,6 +47,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- 음성 주문: 기기의 음성 인식 서비스 찾기 (안드로이드 11 이상) -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

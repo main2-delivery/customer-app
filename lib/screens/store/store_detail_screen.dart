@@ -6,6 +6,7 @@ import '../../core/widgets.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../cart/cart_screen.dart';
+import '../voice/voice_order_sheet.dart';
 import 'menu_detail_sheet.dart';
 
 /// USR-04_가게상세_메뉴 / 가게상세_리뷰 / 가게상세_장바구니담김
@@ -64,6 +65,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       appBar: SubAppBar(
         title: store.storeName,
         actions: [
+          // 이 가게 메뉴를 말로 담기 (음성 주문)
+          IconButton(
+            tooltip: '말로 주문하기',
+            icon: const Icon(Icons.mic_none, color: AppColors.textSecondary),
+            onPressed: () => showVoiceOrderSheet(context, store: store),
+          ),
           // 찜 하트 (DUDU-76, 서버 저장)
           ListenableBuilder(
             listenable: AppScope.of(context).app,
