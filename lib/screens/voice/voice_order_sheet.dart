@@ -174,8 +174,18 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
 
     var text = _askedFrom == null ? said : '$_askedFrom $said';
     if (text.length > _maxLength) text = text.substring(0, _maxLength);
-    final storeId = _askedStoreId ?? widget.store?.storeId;
+    await _send(api, text, _askedStoreId ?? widget.store?.storeId);
+  }
 
+  /// 되묻기에서 가게 버튼을 누름 → 처음 한 말을 그 가게 화면에서 말한 것처럼 다시 보냄
+  Future<void> _chooseStore(VoiceStoreChoice choice) async {
+    final text = _askedFrom;
+    if (text == null || _phase == _Phase.thinking) return;
+    _text.text = '${choice.storeName}에서 주문할게요';
+    await _send(AppScope.of(context).api, text, choice.storeId);
+  }
+
+  Future<void> _send(DdipApi api, String text, int? storeId) async {
     setState(() {
       _phase = _Phase.thinking;
       _notice = null;
@@ -420,8 +430,17 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
           _SaidText(text: _askedFrom ?? ''),
           const SizedBox(height: 12),
           _QuestionBubble(question: draft.question ?? '조금 더 자세히 말해 주세요.'),
-          const SizedBox(height: 20),
-          PrimaryButton(label: '대답하기', onPressed: _answer),
+          if (draft.choices.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            // 가게 후보 (예: 근처 bhc 여러 지점) → 누르면 그 가게로 바로 다시 찾기
+            for (final choice in draft.choices)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _ChoiceButton(choice: choice, onTap: () => _chooseStore(choice)),
+              ),
+          ],
+          const SizedBox(height: 12),
+          PrimaryButton(label: draft.choices.isEmpty ? '대답하기' : '말로 대답하기', onPressed: _answer, secondary: draft.choices.isNotEmpty),
           const SizedBox(height: 8),
           PrimaryButton(label: '처음부터 다시 말하기', secondary: true, onPressed: _restart),
         ],
@@ -530,6 +549,40 @@ class _MicButton extends StatelessWidget {
             width: 76,
             height: 76,
             child: Icon(listening ? Icons.stop_rounded : Icons.mic, size: 36, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 되묻기 때 가게 후보 버튼 ("bhc 오이도점 · 350m")
+class _ChoiceButton extends StatelessWidget {
+  const _ChoiceButton({required this.choice, required this.onTap});
+
+  final VoiceStoreChoice choice;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final distance = choice.distanceText;
+    return Material(
+      color: AppColors.primaryLight,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              const Icon(Icons.storefront_outlined, size: 20, color: AppColors.primary),
+              const SizedBox(width: 10),
+              Expanded(child: Text(choice.storeName, style: AppText.bodyBold, overflow: TextOverflow.ellipsis)),
+              if (distance != null) Text(distance, style: AppText.caption),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right, size: 20, color: AppColors.textTertiary),
+            ],
           ),
         ),
       ),
