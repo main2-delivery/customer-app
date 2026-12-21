@@ -181,6 +181,9 @@ abstract class DdipApi {
   Future<ChatSessionState> endChat(); // [상담종료]
   Future<ChatSessionState> newChat(); // [새 상담 시작]
 
+  /// 말풍선 [index] 의 확인 버튼 누르기 (서버가 다시 검사하고 실행 → 결과 말풍선이 붙은 상담 전체)
+  Future<ChatSessionState> pressChatAction(int index);
+
   /// 자주 묻는 질문 (챗봇과 같은 정책 문서)
   Future<List<FaqItem>> getFaq();
 }
@@ -986,6 +989,12 @@ class MockDdipApi implements DdipApi {
   Future<ChatSessionState> endChat() async {
     _chatAdd('상담이 종료되었어요. 이용해 주셔서 감사합니다.', false);
     _chatEnded = true;
+    return _chatState();
+  }
+
+  @override
+  Future<ChatSessionState> pressChatAction(int index) async {
+    _chatAdd('목 모드에서는 처리할 수 없어요.', false);
     return _chatState();
   }
 

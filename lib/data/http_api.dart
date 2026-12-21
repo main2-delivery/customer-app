@@ -785,6 +785,10 @@ class HttpDdipApi implements DdipApi {
       ChatSessionState.fromJson(await _send('POST', '/api/customer/chat/new') as Map<String, dynamic>);
 
   @override
+  Future<ChatSessionState> pressChatAction(int index) async =>
+      ChatSessionState.fromJson(await _send('POST', '/api/customer/chat/actions/$index') as Map<String, dynamic>);
+
+  @override
   Future<List<FaqItem>> getFaq() async {
     final json = await _send('GET', '/api/customer/chat/faq') as List<dynamic>;
     return json.cast<Map<String, dynamic>>().map(FaqItem.fromJson).toList();

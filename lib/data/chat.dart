@@ -1,11 +1,30 @@
+/// 상담 답에 붙는 확인 버튼 (AI 가 "제안"만 하고, 사용자가 눌러야 서버가 실행)
+/// - CANCEL_ORDER: 주문 취소 / UPDATE_NOTIFICATION: 알림 켜기·끄기
+class ChatAction {
+  const ChatAction({required this.type, required this.label, required this.done});
+
+  static const cancelOrder = 'CANCEL_ORDER';
+
+  final String type;
+  final String label; // 버튼 글자 (서버가 만듦)
+  final bool done; // 이미 눌러서 처리됨 → 회색, 못 누름
+
+  factory ChatAction.fromJson(Map<String, dynamic> json) => ChatAction(
+        type: json['type'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        done: json['done'] as bool? ?? false,
+      );
+}
+
 /// 채팅 상담 말풍선 하나 (서버 Redis 에 보관된 대화)
 class ChatMessage {
-  const ChatMessage({required this.text, required this.mine, required this.sources, required this.time});
+  const ChatMessage({required this.text, required this.mine, required this.sources, required this.time, this.action});
 
   final String text;
   final bool mine; // true = 내가 보낸 말 (오른쪽), false = 상담센터 (왼쪽)
   final List<String> sources; // 상담센터 답의 관련 안내 (정책 이름, "내 주문 정보")
   final DateTime time; // 보낸 시각 (폰 시간대로 보여 줌)
+  final ChatAction? action; // 확인 버튼 (없으면 null)
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
         text: json['text'] as String? ?? '',
@@ -13,6 +32,7 @@ class ChatMessage {
         sources: (json['sources'] as List<dynamic>? ?? const []).cast<String>(),
         // 서버는 1970년부터 지난 밀리초로 줌 → 서버 시간대와 상관없이 폰 시간으로
         time: DateTime.fromMillisecondsSinceEpoch((json['time'] as num?)?.toInt() ?? 0),
+        action: json['action'] == null ? null : ChatAction.fromJson(json['action'] as Map<String, dynamic>),
       );
 }
 

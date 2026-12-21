@@ -92,6 +92,26 @@ class _ChatScreenState extends State<ChatScreen> {
     await _run((api) => api.askChat(text, question: question));
   }
 
+  // 확인 버튼 누르기. 주문 취소는 되돌릴 수 없어서 한 번 더 물어봄
+  Future<void> _press(int index, ChatAction action) async {
+    if (_busy || action.done || (_state?.ended ?? true)) return;
+    if (action.type == ChatAction.cancelOrder) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('주문을 취소할까요?'),
+          content: const Text('취소하면 되돌릴 수 없고, 결제하신 금액은 환불 절차가 진행돼요.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('아니요')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('취소하기')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    await _run((api) => api.pressChatAction(index));
+  }
+
   // 새 말풍선이 그려진 다음 맨 아래로
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -125,6 +145,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             message: messages[i],
                             // 상담센터 말이 연달아 나오면 이름은 첫 말풍선 위에만
                             showName: !messages[i].mine && (i == 0 || messages[i - 1].mine),
+                            // i = 서버 말풍선 번호 (답 기다리는 내 말풍선은 맨 뒤라 번호가 안 겹침)
+                            onAction: ended || _busy ? null : (action) => _press(i, action),
                           ),
                         if (!state.started && !ended && _pending == null) ...[
                           _ChoiceButton(
@@ -192,10 +214,11 @@ String _timeText(DateTime t) {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.showName});
+  const _Bubble({required this.message, required this.showName, this.onAction});
 
   final ChatMessage message;
   final bool showName;
+  final ValueChanged<ChatAction>? onAction; // null = 지금은 못 누름 (기다리는 중·상담 종료)
 
   @override
   Widget build(BuildContext context) {
@@ -223,6 +246,25 @@ class _Bubble extends StatelessWidget {
                 child: Text(message.text,
                     style: AppText.body.copyWith(color: mine ? Colors.white : AppColors.textPrimary)),
               ),
+              // 확인 버튼 (AI 는 제안만, 눌러야 실행). 처리된 버튼은 회색 "처리 완료"
+              if (message.action case final action?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: action.done
+                      ? OutlinedButton.icon(
+                          onPressed: null,
+                          icon: const Icon(Icons.check, size: 16),
+                          label: Text('${action.label} · 처리 완료', style: AppText.caption),
+                        )
+                      : FilledButton(
+                          onPressed: onAction == null ? null : () => onAction!(action),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: Text(action.label, style: AppText.bodyBold.copyWith(color: Colors.white)),
+                        ),
+                ),
               // 관련 안내: 누르면 자주 묻는 질문의 그 항목이 펼쳐짐 ("내 주문 정보"는 FAQ 가 아니라 글자만)
               if (message.sources.isNotEmpty)
                 Padding(
