@@ -6,6 +6,7 @@ class VoiceOrderDraft {
     required this.items,
     required this.menuAmount,
     required this.unmatched,
+    this.choices = const [],
     this.storeId,
     this.storeName,
     this.question,
@@ -21,6 +22,7 @@ class VoiceOrderDraft {
   final List<String> unmatched; // 못 찾은 말
   final String? question; // NEED_ANSWER일 때 물어볼 말
   final String? source; // agent(LLM) / rule(규칙 매칭) — 화면엔 안 보여 줌
+  final List<VoiceStoreChoice> choices; // NEED_ANSWER: 고를 가게 후보 (예: 근처 bhc 여러 지점, 가까운 순)
 
   bool get isProposal => status == 'PROPOSAL' && items.isNotEmpty;
   bool get needsAnswer => status == 'NEED_ANSWER';
@@ -37,6 +39,32 @@ class VoiceOrderDraft {
         unmatched: (json['unmatched'] as List<dynamic>? ?? const []).cast<String>(),
         question: json['question'] as String?,
         source: json['source'] as String?,
+        choices: [
+          for (final c in (json['choices'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+            VoiceStoreChoice.fromJson(c),
+        ],
+      );
+}
+
+/// 되묻기 때 버튼으로 보여 줄 가게 후보
+class VoiceStoreChoice {
+  const VoiceStoreChoice({required this.storeId, required this.storeName, this.distanceM});
+
+  final int storeId;
+  final String storeName;
+  final int? distanceM;
+
+  /// 350m / 1.2km
+  String? get distanceText {
+    final d = distanceM;
+    if (d == null) return null;
+    return d < 1000 ? '${d}m' : '${(d / 1000).toStringAsFixed(1)}km';
+  }
+
+  factory VoiceStoreChoice.fromJson(Map<String, dynamic> json) => VoiceStoreChoice(
+        storeId: (json['storeId'] as num).toInt(),
+        storeName: json['storeName'] as String? ?? '',
+        distanceM: (json['distanceM'] as num?)?.toInt(),
       );
 }
 
