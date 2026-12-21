@@ -8,6 +8,7 @@ import 'api_config.dart';
 import 'http/client_factory.dart';
 import 'http/sse.dart';
 import 'models.dart';
+import 'chat.dart';
 import 'voice_order.dart';
 
 /// 실제 백엔드(customer-server)와 통신하는 API
@@ -750,6 +751,43 @@ class HttpDdipApi implements DdipApi {
       timeout: const Duration(seconds: 25), // 에이전트(LLM)가 몇 초 걸릴 수 있음
     ) as Map<String, dynamic>;
     return VoiceOrderDraft.fromJson(json);
+  }
+
+  // ---------------------------------------------------------------------------
+  // AI 상담 챗봇
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<ChatSessionState> getChatSession() async =>
+      ChatSessionState.fromJson(await _send('GET', '/api/customer/chat/session') as Map<String, dynamic>);
+
+  @override
+  Future<ChatSessionState> askChat(String message, {String? question}) async {
+    final json = await _send(
+      'POST',
+      '/api/customer/chat',
+      body: {'message': message, 'question': question},
+      timeout: const Duration(seconds: 25), // 검색 + LLM 이 몇 초 걸릴 수 있음
+    ) as Map<String, dynamic>;
+    return ChatSessionState.fromJson(json);
+  }
+
+  @override
+  Future<ChatSessionState> startGeneralChat() async =>
+      ChatSessionState.fromJson(await _send('POST', '/api/customer/chat/general') as Map<String, dynamic>);
+
+  @override
+  Future<ChatSessionState> endChat() async =>
+      ChatSessionState.fromJson(await _send('POST', '/api/customer/chat/end') as Map<String, dynamic>);
+
+  @override
+  Future<ChatSessionState> newChat() async =>
+      ChatSessionState.fromJson(await _send('POST', '/api/customer/chat/new') as Map<String, dynamic>);
+
+  @override
+  Future<List<FaqItem>> getFaq() async {
+    final json = await _send('GET', '/api/customer/chat/faq') as List<dynamic>;
+    return json.cast<Map<String, dynamic>>().map(FaqItem.fromJson).toList();
   }
 
   // ---------------------------------------------------------------------------

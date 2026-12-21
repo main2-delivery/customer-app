@@ -7,6 +7,7 @@ import '../address/address_list_screen.dart';
 import '../auth/login_screen.dart';
 import '../main_shell.dart';
 import '../review/my_reviews_screen.dart';
+import '../support/support_screen.dart';
 import 'coupon_box_screen.dart';
 import 'profile_edit_screen.dart';
 import 'settings_screen.dart';
@@ -111,7 +112,7 @@ class MyScreen extends StatelessWidget {
                 icon: Icons.headset_mic_outlined,
                 title: '고객센터',
                 subtitle: '도움이 필요하신가요?',
-                onTap: () => showToast(context, '고객센터 1588-0000 (평일 09:00~18:00)'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SupportScreen())),
               ),
               const SizedBox(height: 12),
               Center(

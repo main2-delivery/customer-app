@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'mock_data.dart';
 import 'models.dart';
+import 'chat.dart';
 import 'voice_order.dart';
 
 /// 가게 목록 한 번에 받는 개수 (홈 무한 스크롤)
@@ -169,6 +170,19 @@ abstract class DdipApi {
   /// 말한 문장 → 장바구니 초안. 가게 화면에서 말했으면 [storeId]도 (그 가게 메뉴 안에서만 찾음)
   /// 담기·결제는 사용자가 확인한 뒤 기존 장바구니 API로
   Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId});
+
+  // 채팅 상담 (일부 AI 안내: 정책 + 진행 중인 내 주문). 취소·환불 같은 처리는 하지 않음
+  // 대화는 서버에 보관 → 모든 함수가 상담 화면 전체를 돌려줌
+  Future<ChatSessionState> getChatSession();
+
+  /// [message] 말풍선에 보일 말, [question] 챗봇에 보낼 질문 (버튼은 둘이 다름, 없으면 message)
+  Future<ChatSessionState> askChat(String message, {String? question});
+  Future<ChatSessionState> startGeneralChat(); // [일반 문의]
+  Future<ChatSessionState> endChat(); // [상담종료]
+  Future<ChatSessionState> newChat(); // [새 상담 시작]
+
+  /// 자주 묻는 질문 (챗봇과 같은 정책 문서)
+  Future<List<FaqItem>> getFaq();
 }
 
 class MockDdipApi implements DdipApi {
@@ -927,6 +941,71 @@ class MockDdipApi implements DdipApi {
   Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId}) async {
     await _delay(800);
     return const VoiceOrderDraft(status: 'NOT_UNDERSTOOD', items: [], menuAmount: 0, unmatched: []);
+  }
+
+  // 목 모드: 서버 없이 화면만 확인 (시간 규칙·푸시 없음)
+  final _chat = <ChatMessage>[];
+  bool _chatStarted = false;
+  bool _chatEnded = false;
+
+  ChatSessionState _chatState() {
+    if (_chat.isEmpty) {
+      _chat
+        ..add(ChatMessage(text: '안녕하세요, 띱 상담센터입니다. 무엇을 도와드릴까요?', mine: false, sources: const [], time: DateTime.now()))
+        ..add(ChatMessage(text: '목 모드에서는 상담 답이 정해진 문장으로 나와요.', mine: false, sources: const [], time: DateTime.now()));
+    }
+    return ChatSessionState(messages: List.of(_chat), started: _chatStarted, ended: _chatEnded);
+  }
+
+  void _chatAdd(String text, bool mine) =>
+      _chat.add(ChatMessage(text: text, mine: mine, sources: const [], time: DateTime.now()));
+
+  @override
+  Future<ChatSessionState> getChatSession() async => _chatState();
+
+  @override
+  Future<ChatSessionState> askChat(String message, {String? question}) async {
+    _chatState();
+    await _delay(800);
+    _chatStarted = true;
+    _chatAdd(message, true);
+    _chatAdd('목 모드에서는 AI 상담을 쓸 수 없어요.', false);
+    return _chatState();
+  }
+
+  @override
+  Future<ChatSessionState> startGeneralChat() async {
+    _chatState();
+    _chatStarted = true;
+    _chatAdd('일반 문의', true);
+    _chatAdd('어떤 문의가 있으신가요?', false);
+    return _chatState();
+  }
+
+  @override
+  Future<ChatSessionState> endChat() async {
+    _chatAdd('상담이 종료되었어요. 이용해 주셔서 감사합니다.', false);
+    _chatEnded = true;
+    return _chatState();
+  }
+
+  @override
+  Future<ChatSessionState> newChat() async {
+    _chat.clear();
+    _chatStarted = false;
+    _chatEnded = false;
+    return _chatState();
+  }
+
+  @override
+  Future<List<FaqItem>> getFaq() async {
+    await _delay();
+    return const [
+      FaqItem(id: '06_order_delivery#3', category: '주문·배달 진행', question: '주문을 취소하고 싶어요',
+          answer: '가게가 주문을 접수하기 전(접수 대기 중)에만 앱에서 직접 취소할 수 있습니다.'),
+      FaqItem(id: '02_coupon#3', category: '쿠폰', question: '쿠폰이 적용되지 않아요',
+          answer: '이미 사용했거나 기간이 지난 쿠폰은 쓸 수 없습니다.'),
+    ];
   }
 }
 
