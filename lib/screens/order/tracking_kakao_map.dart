@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
     show
@@ -14,9 +13,9 @@ import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
         MarkerStyle,
         MarkerTextStyle;
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme.dart';
 import '../../data/map_config.dart';
 import '../../data/models.dart';
 
@@ -132,7 +131,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     if (mounted && !(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) _syncRobot();
   }
 
-  // 로봇 마커 그림 등록: 주황 테두리 흰 원 + 로봇 아이콘을 앱에서 직접 그려 PNG로 넘김 (이미지 파일 없이)
+  // 로봇 마커 그림 등록: 띱 로봇 PNG (assets/images/robot/robot_marker.png)
   Future<void> _registerRobotStyle(KakaoMapController map) async {
     try {
       final bytes = await _robotIconPng();
@@ -159,35 +158,11 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     }
   }
 
-    // 로봇 아이콘 PNG. size 하나로 전체 크기 조절 (96 → 56, 폰에서 너무 크게 보여서 줄임)
+  // 로봇 마커 그림: 띱 배달 로봇 PNG (80px, 바닥 그림자 포함). 그리지 않고 파일 그대로 넘김
+  // (예전엔 Icons.smart_toy 글꼴로 그렸는데 웹에서 아이콘 글꼴이 늦게 뜨면 빈 동그라미가 됨)
   static Future<Uint8List> _robotIconPng() async {
-    const size = 56.0;
-    const border = size * 0.0625;                 // 테두리 두께 (원래 96에서 6 → 비율 유지)
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    const center = Offset(size / 2, size / 2);
-    canvas.drawCircle(center, size / 2 - 1, Paint()..color = const Color(0x33191F28)); // 그림자
-    canvas.drawCircle(center, size / 2 - border, Paint()..color = Colors.white);
-    canvas.drawCircle(
-      center,
-      size / 2 - border,
-      Paint()
-        ..color = AppColors.primary
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = border,
-    );
-    const icon = Icons.smart_toy; // 로봇 얼굴 아이콘 (이모지는 웹에서 글꼴이 늦게 떠 빈칸이 될 수 있어 아이콘 글꼴 사용)
-    final painter = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(icon.codePoint),
-        style: TextStyle(fontSize: size * 0.54, fontFamily: icon.fontFamily, package: icon.fontPackage, color: AppColors.primary),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    painter.paint(canvas, center - Offset(painter.width / 2, painter.height / 2));
-    final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return data!.buffer.asUint8List();
+    final data = await rootBundle.load('assets/images/robot/robot_marker.png');
+    return data.buffer.asUint8List();
   }
 
   // 가게·집(+로봇)이 한 화면에 다 보이게
