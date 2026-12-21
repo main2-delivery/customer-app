@@ -1,0 +1,118 @@
+name: CD
+
+# main에서 CI가 성공하면 고객 웹 배포 + APK 빌드. Actions 탭에서 수동 실행도 가능
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write # GitHub OIDC 토큰 → AWS 임시 권한 (AWS 키를 저장하지 않음)
+  contents: write # APK를 GitHub Release에 올림
+
+# 배포가 겹치지 않게 하나씩
+concurrency:
+  group: cd-customer-app
+  cancel-in-progress: false
+
+jobs:
+  web:
+    # 포크 PR의 CI가 이름만 main인 브랜치로 배포를 일으키지 못하게: 이 레포의 push만
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }} # CI가 검사한 그 커밋
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+
+      # dart_defines.json 은 깃에 없음 → Secret(JSON 통째)으로 만들고, 웹은 자기 주소로 API를 부름 (같은 출처라 쿠키가 단순)
+      # 들어가는 키는 브라우저에 공개되는 용도만 (카카오 JS, 토스 클라이언트 test_ck_, Firebase 웹). 토스 시크릿 금지
+      - name: 빌드 설정 파일
+        env:
+          DART_DEFINES: ${{ secrets.CUSTOMER_DART_DEFINES }}
+        run: echo "$DART_DEFINES" | jq '.API_BASE_URL = "https://app.dips-delivery.site"' > dart_defines.json
+      - run: flutter build web --release --dart-define-from-file=dart_defines.json
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+
+      # Flutter 웹 파일은 이름에 해시가 없어서 전부 매번 새로 확인 (캐시 때문에 옛 화면이 보이지 않게)
+      - name: S3 업로드
+        run: aws s3 sync build/web "s3://${{ vars.APP_BUCKET }}" --delete --cache-control "no-cache"
+
+      - name: CloudFront 캐시 비우기
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.APP_DISTRIBUTION_ID }}" --paths "/*"
+
+  apk:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+
+      # 폰 앱은 브라우저 쿠키 문제가 없어 메인 주소로
+      - name: 빌드 설정 파일
+        env:
+          DART_DEFINES: ${{ secrets.CUSTOMER_DART_DEFINES }}
+        run: echo "$DART_DEFINES" | jq '.API_BASE_URL = "https://dips-delivery.site"' > dart_defines.json
+
+      # 서명 키: 카카오 콘솔에 등록된 키 해시와 같은 키 (기존 설치 앱도 그대로 업데이트)
+      - name: 서명 키
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload.keystore
+          {
+            echo "storeFile=upload.keystore"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
+      - run: flutter build apk --release --dart-define-from-file=dart_defines.json
+
+      - name: 파일 이름
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          cp build/app/outputs/flutter-apk/app-release.apk "ddip-${SHORT_SHA}.apk"
+
+      # 레포의 Releases 탭에 커밋별로 올림 → 폰에서 바로 받아 설치
+      # 공개 레포라 누구나 받을 수 있음 → dart_defines 에는 공개용 키만 (서버 비밀값 금지)
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ env.SHORT_SHA }}
+          name: 띱 고객 앱 ${{ env.SHORT_SHA }}
+          files: ddip-${{ env.SHORT_SHA }}.apk

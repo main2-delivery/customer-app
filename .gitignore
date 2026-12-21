@@ -52,3 +52,8 @@ dart_defines.json
 
 # Firebase 안드로이드 설정 (값은 dart_defines.json 으로 넘김, 깃에 올리지 않음)
 android/app/google-services.json
+
+# 앱 서명 키 (CD가 Secret으로 만듦, 절대 커밋 금지)
+android/key.properties
+*.jks
+*.keystore
