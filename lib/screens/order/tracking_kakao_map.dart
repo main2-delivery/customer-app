@@ -65,8 +65,18 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     super.dispose();
   }
 
+  // 지도에 찍혀 있어야 할 로봇: 이동 중일 때만. 도착(ARRIVED)·배정 전이면 없음
+  TrackingRobot? get _wantedRobot {
+    final robot = _robot;
+    return (robot != null && robot.phase != 'ARRIVED') ? robot : null;
+  }
+
+  // 찍혀 있는 로봇과 찍혀야 할 로봇이 다를 때만 다시 맞춤
+  // (예전엔 도착 로봇과 비교해서, 도착하면 "다르다"가 끝없이 나와 _syncRobot 이 자기 자신을 무한히 부름 → 화면 멈춤)
+  bool get _needsSync => !(_wantedRobot?.sameSpot(_shownRobot) ?? _shownRobot == null);
+
   void _onLiveRobot() {
-    if (!(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) _syncRobot();
+    if (_needsSync) _syncRobot();
   }
   LatLng get _store => LatLng(latitude: _points.storeLat, longitude: _points.storeLng);
   LatLng get _home => LatLng(latitude: _points.destLat, longitude: _points.destLng);
@@ -94,9 +104,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       widget.liveRobot?.addListener(_onLiveRobot);
     }
     // 추적 정보를 다시 받았을 때 로봇만 갱신 (가게·집은 그대로)
-    if (!(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) {
-      _syncRobot();
-    }
+    if (_needsSync) _syncRobot();
   }
 
   // 로봇 마커를 지금 추적 정보에 맞춤: 없어졌으면 지우고, 생겼거나 움직였으면 새 위치에 다시 찍음
@@ -104,12 +112,12 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     final map = _map;
     if (map == null || _syncing) return;
     _syncing = true;
-    final robot = _robot;
+    final robot = _wantedRobot;
     try {
       if (_shownRobot != null) {
         await map.removeMarker(id: _robotMarkerId);
       }
-      if (robot != null && robot.phase != 'ARRIVED') {
+      if (robot != null) {
         await map.addMarker(
           markerOption: MarkerOption(
             id: _robotMarkerId,
@@ -128,7 +136,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       _syncing = false;
     }
     // 지우고 찍는 사이에 새 위치가 왔으면 한 번 더 맞춤
-    if (mounted && !(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) _syncRobot();
+    if (mounted && _needsSync) _syncRobot();
   }
 
   // 로봇 마커 그림 등록: 띱 로봇 PNG (assets/images/robot/robot_marker.png)
