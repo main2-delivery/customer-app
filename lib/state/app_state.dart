@@ -6,6 +6,7 @@ import '../data/api.dart';
 import '../data/models.dart';
 import 'cart_controller.dart';
 import 'push_service.dart';
+import 'push_target.dart';
 
 /// 로그인 사용자, 카테고리, 주소, 찜, 주문, 리뷰 상태
 class AppState extends ChangeNotifier {
@@ -29,8 +30,8 @@ class AppState extends ChangeNotifier {
 
   bool get isLoggedIn => user != null;
 
-  /// 앱이 꺼진 상태에서 푸시를 눌러 켰는데 아직 로그인 전일 때, 로그인 뒤 열 주문 번호
-  int? pendingOrderId;
+  /// 앱이 꺼진 상태에서 푸시를 눌러 켰는데 아직 로그인 전일 때, 로그인 뒤 열 곳 (주문·리뷰·쿠폰·타임딜)
+  PushTarget? pendingTarget;
 
   Address? get defaultAddress {
     for (final a in addresses) {
@@ -74,8 +75,24 @@ class AppState extends ChangeNotifier {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false,
+    bool nightPush = false,
   }) async {
-    await api.signUp(loginId: loginId, password: password, name: name, nickname: nickname, phone: phone);
+    await api.signUp(
+      loginId: loginId,
+      password: password,
+      name: name,
+      nickname: nickname,
+      phone: phone,
+      marketingPush: marketingPush,
+      nightPush: nightPush,
+    );
+  }
+
+  /// 닉네임·프로필 이모지 변경 → 마이·리뷰 화면에 바로 반영
+  Future<void> updateProfile({String? nickname, String? profileEmoji}) async {
+    user = await api.updateProfile(nickname: nickname, profileEmoji: profileEmoji);
+    notifyListeners();
   }
 
   /// 사용자가 누른 로그아웃: 이 기기 푸시 해제 → 서버 쿠키·리프레시 폐기 + 화면 상태 비움
@@ -225,6 +242,7 @@ class AppState extends ChangeNotifier {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   }) async {
     final result = await api.createOrder(
       orderKey: orderKey,
@@ -236,6 +254,7 @@ class AppState extends ChangeNotifier {
       requestRider: requestRider,
       expectedDeliveryFee: expectedDeliveryFee,
       couponId: couponId,
+      timeDealId: timeDealId,
     );
     final order = result.order;
     if (order != null) {

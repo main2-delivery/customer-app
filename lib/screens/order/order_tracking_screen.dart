@@ -15,6 +15,9 @@ import 'order_cancel_done_screen.dart';
 import 'order_detail_screen.dart';
 import 'tracking_kakao_map.dart';
 
+/// 띱 배달 로봇 그림 (이모지는 웹·기기마다 다르게 보이거나 안 떠서 그림 파일로)
+const _robotImage = 'assets/images/robot/robot.png';
+
 /// USR-07 주문 추적 (결제완료 · 주문접수 · 조리중 · 배달중 · 로봇도착 · 배달완료, 접힘/펼침)
 /// USR-09_주문취소_확인모달
 ///
@@ -167,7 +170,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
-                              const Text('🤖', style: TextStyle(fontSize: 20)),
+                              Image.asset(_robotImage, width: 26, height: 26),
                               const SizedBox(width: 10),
                               Expanded(child: Text('${_points!.robot!.name} 로봇이 음식을 가지러 가게로 가고 있어요',
                                   style: AppText.caption.copyWith(color: AppColors.textPrimary))),
@@ -181,9 +184,9 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
-                              const Text('🤖', style: TextStyle(fontSize: 20)),
+                              Image.asset(_robotImage, width: 26, height: 26),
                               const SizedBox(width: 10),
-                              Expanded(child: Text('로봇이 출발했어요! 곧 도착해요', style: AppText.caption.copyWith(
+                              Expanded(child: Text('로봇이 음식을 싣고 출발했어요', style: AppText.caption.copyWith(
                                   color: AppColors.textPrimary))),
                             ],
                           ),
@@ -314,10 +317,10 @@ class _TrackingMap extends StatelessWidget {
                         backgroundColor: Colors.white,
                         child: Icon(Icons.check, color: AppColors.success, size: 28),
                       )
-                    : const CircleAvatar(
+                    : CircleAvatar(
                         radius: 22,
                         backgroundColor: Colors.white,
-                        child: Text('🤖', style: TextStyle(fontSize: 22)),
+                        child: Image.asset(_robotImage, width: 30, height: 30),
                       ),
               ),
             ),
@@ -398,7 +401,12 @@ class _TrackingSheet extends StatelessWidget {
     final toStore = (live?.phase ?? _robot?.phase) == 'TO_STORE';
     final seconds = live?.remainingSeconds;
     if (seconds != null) {
-      final arrive = seconds < 60 ? '곧 도착해요' : '도착까지 약 ${(seconds / 60).ceil()}분';
+      // 시연은 20배속이라 남은 시간이 1분 안쪽인 경우가 많아 초 단위로도 보여 줌 (EWMA 보정이 반영된 값)
+      final arrive = seconds <= 0
+          ? '곧 도착해요'
+          : seconds < 60
+              ? '도착까지 약 $seconds초'
+              : '도착까지 약 ${(seconds / 60).ceil()}분';
       return toStore ? '가게로 가는 중 · $arrive' : arrive;
     }
     final meters = _robot?.remainingMeters ?? order.remainingMeters;
@@ -476,7 +484,7 @@ class _TrackingSheet extends StatelessWidget {
                     height: 48,
                     alignment: Alignment.center,
                     decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                    child: const Text('🤖', style: TextStyle(fontSize: 26)),
+                    child: Image.asset(_robotImage, width: 36, height: 36),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'mock_data.dart';
 import 'models.dart';
+import 'voice_order.dart';
 
 /// 가게 목록 한 번에 받는 개수 (홈 무한 스크롤)
 const storePageSize = 20;
@@ -23,7 +24,18 @@ abstract class DdipApi {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false, // [선택] 혜택 알림 수신 동의
+    bool nightPush = false, // [선택] 야간 혜택 알림 수신 동의 (혜택 동의 시에만 반영)
   });
+
+  // 마이 > 설정 (알림 수신 설정 V17, 프로필·비밀번호)
+  Future<NotificationSettings> getNotificationSettings();
+  /// 바꿀 항목만 보냄. 혜택을 끄면 서버가 야간도 같이 끔. 혜택 없이 야간만 켜면 400 NIGHT_PUSH_REQUIRES_MARKETING
+  Future<NotificationSettings> updateNotificationSettings({bool? orderPush, bool? reviewPush, bool? marketingPush, bool? nightPush});
+  /// 닉네임·프로필 이모지 변경. 닉네임이 겹치면 409 AUTH_NICKNAME_DUPLICATED
+  Future<User> updateProfile({String? nickname, String? profileEmoji});
+  /// 현재 비밀번호 확인 후 변경 (다른 기기는 로그아웃됨)
+  Future<void> changePassword({required String currentPassword, required String newPassword});
 
   /// 로그인이 풀렸을 때(재발급까지 실패) 불림 → 로그인 화면으로 보냄 (main.dart에서 연결)
   void Function()? onUnauthorized;
@@ -31,7 +43,7 @@ abstract class DdipApi {
   // 가게·메뉴
   Future<List<StoreCategory>> getCategories();
   /// 거리순·검색어 없음이면 [page] 단위(storePageSize개)로 받음.
-  /// 검색어·별점순은 서버가 지원하지 않아 앱에서 거르고 정렬하므로 page 0에 최대 50개만 받음
+  /// 별점순은 서버가 정렬해서 page 0에 최대 50개. 검색은 [searchStores]를 씀 (DUDU-40)
   Future<List<Store>> getStores({
     int? categoryId,
     String? keyword,
@@ -42,6 +54,12 @@ abstract class DdipApi {
   Future<Store> getStore(int storeId);
   Future<List<Menu>> getMenus(int storeId);
   Future<List<Review>> getStoreReviews(int storeId);
+
+  /// 가게·메뉴 검색 (DUDU-40): 배달 가능 가게 안에서 초성·오타 보정까지
+  Future<StoreSearchResult> searchStores(String query);
+
+  /// 검색어 자동완성 (DUDU-40)
+  Future<List<String>> suggest(String query);
 
   // 주소
   Future<List<Address>> getAddresses();
@@ -88,6 +106,7 @@ abstract class DdipApi {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   });
   Future<List<Order>> getOrders();
   Future<Order> getOrder(int orderId);
@@ -114,8 +133,18 @@ abstract class DdipApi {
   Future<List<CouponEvent>> getCouponEvents();
   /// 쿠폰 받기. 이미 받았으면 409 COUPON_ALREADY_ISSUED, 소진이면 410 COUPON_SOLD_OUT
   Future<MyCoupon> issueCoupon(int eventId);
+  /// 오픈 알림 신청 (시작 전 이벤트만). 시작 5분 전·시작할 때 푸시
+  Future<void> requestCouponNotify(int eventId);
+  /// 오픈 알림 취소
+  Future<void> cancelCouponNotify(int eventId);
   /// 내 쿠폰함 (쓸 수 있는 것 먼저)
   Future<List<MyCoupon>> getMyCoupons();
+
+  // 타임딜 (DUDU-113)
+  /// 진행 중이거나 곧 시작할 타임딜 (없으면 null)
+  Future<TimeDeal?> getCurrentTimeDeal();
+  /// 타임딜 브랜드 가게 중 내 주소로 배달 가능한 곳 (가까운 순)
+  Future<List<Store>> getTimeDealStores(int dealId);
 
   // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
   Future<List<Store>> getFavorites();
@@ -135,6 +164,11 @@ abstract class DdipApi {
   /// 푸시 받을 기기 토큰 등록 (로그인 후) · 해제 (로그아웃 전)
   Future<void> registerDevice(String fcmToken);
   Future<void> unregisterDevice(String fcmToken);
+
+  // 음성 주문 (STT 주문 자동화 에이전트)
+  /// 말한 문장 → 장바구니 초안. 가게 화면에서 말했으면 [storeId]도 (그 가게 메뉴 안에서만 찾음)
+  /// 담기·결제는 사용자가 확인한 뒤 기존 장바구니 API로
+  Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId});
 }
 
 class MockDdipApi implements DdipApi {
@@ -177,12 +211,71 @@ class MockDdipApi implements DdipApi {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false,
+    bool nightPush = false,
   }) async {
     await _delay(500);
     if (!_takenLoginIds.add(loginId.trim())) {
       throw ApiException('이미 사용 중인 아이디예요.', code: 'AUTH_LOGIN_ID_DUPLICATED');
     }
+    final now = DateTime.now();
+    _settings = _settings.copyWith(
+      marketingPush: marketingPush,
+      nightPush: marketingPush && nightPush,
+      marketingPushAt: marketingPush ? now : null,
+      nightPushAt: marketingPush && nightPush ? now : null,
+    );
     return User(userId: 2, loginId: loginId.trim(), nickname: nickname, name: name, phone: phone);
+  }
+
+  // ---------- 마이 > 설정 (목) ----------
+  NotificationSettings _settings =
+      const NotificationSettings(orderPush: true, reviewPush: true, marketingPush: false, nightPush: false);
+
+  @override
+  Future<NotificationSettings> getNotificationSettings() async {
+    await _delay(150);
+    return _settings;
+  }
+
+  @override
+  Future<NotificationSettings> updateNotificationSettings(
+      {bool? orderPush, bool? reviewPush, bool? marketingPush, bool? nightPush}) async {
+    await _delay(200);
+    final now = DateTime.now();
+    var s = _settings.copyWith(orderPush: orderPush, reviewPush: reviewPush);
+    if (marketingPush != null && marketingPush != s.marketingPush) {
+      s = s.copyWith(marketingPush: marketingPush, marketingPushAt: now);
+    }
+    if (marketingPush == false && s.nightPush) {
+      s = s.copyWith(nightPush: false, nightPushAt: now);
+    }
+    if (nightPush != null) {
+      if (nightPush && !s.marketingPush) {
+        throw ApiException('야간 혜택 알림은 혜택 알림에 먼저 동의해야 해요.', code: 'NIGHT_PUSH_REQUIRES_MARKETING');
+      }
+      if (nightPush != s.nightPush) s = s.copyWith(nightPush: nightPush, nightPushAt: now);
+    }
+    return _settings = s;
+  }
+
+  @override
+  Future<User> updateProfile({String? nickname, String? profileEmoji}) async {
+    await _delay(300);
+    final user = _currentUser;
+    if (user == null) throw ApiException('로그인이 필요해요.', code: 'AUTH_TOKEN_INVALID');
+    if (nickname != null && nickname.trim() == '중복닉네임') {
+      throw ApiException('이미 사용 중인 닉네임입니다.', code: 'AUTH_NICKNAME_DUPLICATED');
+    }
+    return _currentUser = user.copyWith(nickname: nickname?.trim(), profileEmoji: profileEmoji);
+  }
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    await _delay(400);
+    if (currentPassword == newPassword) {
+      throw ApiException('지금 비밀번호와 다른 비밀번호를 입력해 주세요.', code: 'PASSWORD_SAME_AS_CURRENT');
+    }
   }
 
   @override
@@ -219,6 +312,19 @@ class MockDdipApi implements DdipApi {
   Future<List<Menu>> getMenus(int storeId) async {
     await _delay();
     return MockData.menus.where((m) => m.storeId == storeId).toList();
+  }
+
+  @override
+  Future<StoreSearchResult> searchStores(String query) async {
+    final stores = await getStores(keyword: query, size: 50);
+    return StoreSearchResult(stores: stores, matchedMenus: const {});
+  }
+
+  @override
+  Future<List<String>> suggest(String query) async {
+    final k = query.trim();
+    if (k.isEmpty) return [];
+    return MockData.menus.map((m) => m.menuName).where((name) => name.startsWith(k)).toSet().take(10).toList();
   }
 
   @override
@@ -333,6 +439,7 @@ class MockDdipApi implements DdipApi {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   }) async {
     await _delay(1500);
 
@@ -651,6 +758,18 @@ class MockDdipApi implements DdipApi {
   }
 
   @override
+  Future<void> requestCouponNotify(int eventId) async {
+    await _delay(150);
+    _mockEvent = _mockEvent.copyWith(notifyRequested: true);
+  }
+
+  @override
+  Future<void> cancelCouponNotify(int eventId) async {
+    await _delay(150);
+    _mockEvent = _mockEvent.copyWith(notifyRequested: false);
+  }
+
+  @override
   Future<MyCoupon> issueCoupon(int eventId) async {
     await _delay(300);
     if (_mockEvent.issued) throw ApiException('이미 받은 쿠폰입니다.', code: 'COUPON_ALREADY_ISSUED');
@@ -674,6 +793,13 @@ class MockDdipApi implements DdipApi {
     await _delay(150);
     return [..._myCoupons.where((c) => c.usable), ..._myCoupons.where((c) => !c.usable)];
   }
+
+  // ---------- 타임딜 (목: 진행 중인 타임딜 없음) ----------
+  @override
+  Future<TimeDeal?> getCurrentTimeDeal() async => null;
+
+  @override
+  Future<List<Store>> getTimeDealStores(int dealId) async => [];
 
   // ---------- 찜 (목) ----------
   final List<int> _favoriteIds = []; // 최신이 앞
@@ -796,6 +922,12 @@ class MockDdipApi implements DdipApi {
 
   @override
   Future<void> unregisterDevice(String fcmToken) async {}
+
+  @override
+  Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId}) async {
+    await _delay(800);
+    return const VoiceOrderDraft(status: 'NOT_UNDERSTOOD', items: [], menuAmount: 0, unmatched: []);
+  }
 }
 
 class ApiException implements Exception {

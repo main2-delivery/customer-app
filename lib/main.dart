@@ -8,11 +8,11 @@ import 'data/http_api.dart';
 import 'data/map_config.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/start_screen.dart';
-import 'screens/order/order_tracking_screen.dart';
 import 'state/app_scope.dart';
 import 'state/app_state.dart';
 import 'state/cart_controller.dart';
 import 'state/push_service.dart';
+import 'state/push_target.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,31 +60,36 @@ Future<void> main() async {
     ),
   );
 
-  // 푸시를 누르면 그 주문 추적 화면으로 / 앱을 보고 있을 때 온 푸시는 화면 아래에 띄움
+  // 푸시를 누르면 type 에 맞는 화면으로 (주문 추적·리뷰·쿠폰·타임딜) / 앱을 보고 있을 때 온 푸시는 화면 아래에 띄움
   push.listen(
-    onOpen: (orderId) => _openTracking(app, orderId),
-    onForeground: (title, body, orderId) {
+    onOpen: (target) => _openTarget(app, api, target),
+    onForeground: (title, body, target) {
       appMessengerKey.currentState?.showSnackBar(
         SnackBar(
           content: Text('$title\n$body'),
           duration: const Duration(seconds: 4),
-          action: orderId == null
+          action: target == null
               ? null
-              : SnackBarAction(label: '보기', onPressed: () => _openTracking(app, orderId)),
+              : SnackBarAction(label: '보기', onPressed: () => _openTarget(app, api, target)),
         ),
       );
     },
   );
 }
 
-void _openTracking(AppState app, int orderId) {
+void _openTarget(AppState app, DdipApi api, PushTarget target) {
   // 앱을 끈 상태에서 알림으로 켜면 로그인이 풀려 있음 → 기억해 두고 로그인 뒤 홈(MainShell)에서 엶
   if (!app.isLoggedIn) {
-    app.pendingOrderId = orderId;
+    app.pendingTarget = target;
     return;
   }
-  appNavigatorKey.currentState?.push(
-    MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: orderId)),
+  final navigator = appNavigatorKey.currentState;
+  if (navigator == null) return;
+  openPushTarget(
+    navigator,
+    api,
+    target,
+    onMessage: (message) => appMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(message))),
   );
 }
 

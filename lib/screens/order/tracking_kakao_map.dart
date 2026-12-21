@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
     show
@@ -14,9 +13,9 @@ import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
         MarkerStyle,
         MarkerTextStyle;
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme.dart';
 import '../../data/map_config.dart';
 import '../../data/models.dart';
 
@@ -66,8 +65,18 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     super.dispose();
   }
 
+  // 지도에 찍혀 있어야 할 로봇: 이동 중일 때만. 도착(ARRIVED)·배정 전이면 없음
+  TrackingRobot? get _wantedRobot {
+    final robot = _robot;
+    return (robot != null && robot.phase != 'ARRIVED') ? robot : null;
+  }
+
+  // 찍혀 있는 로봇과 찍혀야 할 로봇이 다를 때만 다시 맞춤
+  // (예전엔 도착 로봇과 비교해서, 도착하면 "다르다"가 끝없이 나와 _syncRobot 이 자기 자신을 무한히 부름 → 화면 멈춤)
+  bool get _needsSync => !(_wantedRobot?.sameSpot(_shownRobot) ?? _shownRobot == null);
+
   void _onLiveRobot() {
-    if (!(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) _syncRobot();
+    if (_needsSync) _syncRobot();
   }
   LatLng get _store => LatLng(latitude: _points.storeLat, longitude: _points.storeLng);
   LatLng get _home => LatLng(latitude: _points.destLat, longitude: _points.destLng);
@@ -95,9 +104,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       widget.liveRobot?.addListener(_onLiveRobot);
     }
     // 추적 정보를 다시 받았을 때 로봇만 갱신 (가게·집은 그대로)
-    if (!(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) {
-      _syncRobot();
-    }
+    if (_needsSync) _syncRobot();
   }
 
   // 로봇 마커를 지금 추적 정보에 맞춤: 없어졌으면 지우고, 생겼거나 움직였으면 새 위치에 다시 찍음
@@ -105,12 +112,12 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     final map = _map;
     if (map == null || _syncing) return;
     _syncing = true;
-    final robot = _robot;
+    final robot = _wantedRobot;
     try {
       if (_shownRobot != null) {
         await map.removeMarker(id: _robotMarkerId);
       }
-      if (robot != null && robot.phase != 'ARRIVED') {
+      if (robot != null) {
         await map.addMarker(
           markerOption: MarkerOption(
             id: _robotMarkerId,
@@ -129,10 +136,10 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       _syncing = false;
     }
     // 지우고 찍는 사이에 새 위치가 왔으면 한 번 더 맞춤
-    if (mounted && !(_robot?.sameSpot(_shownRobot) ?? _shownRobot == null)) _syncRobot();
+    if (mounted && _needsSync) _syncRobot();
   }
 
-  // 로봇 마커 그림 등록: 주황 테두리 흰 원 + 로봇 아이콘을 앱에서 직접 그려 PNG로 넘김 (이미지 파일 없이)
+  // 로봇 마커 그림 등록: 띱 로봇 PNG (assets/images/robot/robot_marker.png)
   Future<void> _registerRobotStyle(KakaoMapController map) async {
     try {
       final bytes = await _robotIconPng();
@@ -159,35 +166,11 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     }
   }
 
-    // 로봇 아이콘 PNG. size 하나로 전체 크기 조절 (96 → 56, 폰에서 너무 크게 보여서 줄임)
+  // 로봇 마커 그림: 띱 배달 로봇 PNG (80px, 바닥 그림자 포함). 그리지 않고 파일 그대로 넘김
+  // (예전엔 Icons.smart_toy 글꼴로 그렸는데 웹에서 아이콘 글꼴이 늦게 뜨면 빈 동그라미가 됨)
   static Future<Uint8List> _robotIconPng() async {
-    const size = 56.0;
-    const border = size * 0.0625;                 // 테두리 두께 (원래 96에서 6 → 비율 유지)
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    const center = Offset(size / 2, size / 2);
-    canvas.drawCircle(center, size / 2 - 1, Paint()..color = const Color(0x33191F28)); // 그림자
-    canvas.drawCircle(center, size / 2 - border, Paint()..color = Colors.white);
-    canvas.drawCircle(
-      center,
-      size / 2 - border,
-      Paint()
-        ..color = AppColors.primary
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = border,
-    );
-    const icon = Icons.smart_toy; // 로봇 얼굴 아이콘 (이모지는 웹에서 글꼴이 늦게 떠 빈칸이 될 수 있어 아이콘 글꼴 사용)
-    final painter = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(icon.codePoint),
-        style: TextStyle(fontSize: size * 0.54, fontFamily: icon.fontFamily, package: icon.fontPackage, color: AppColors.primary),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    painter.paint(canvas, center - Offset(painter.width / 2, painter.height / 2));
-    final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return data!.buffer.asUint8List();
+    final data = await rootBundle.load('assets/images/robot/robot_marker.png');
+    return data.buffer.asUint8List();
   }
 
   // 가게·집(+로봇)이 한 화면에 다 보이게

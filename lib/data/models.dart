@@ -3,13 +3,73 @@
 library;
 
 class User {
-  const User({required this.userId, required this.loginId, required this.nickname, this.name, this.phone});
+  const User({
+    required this.userId,
+    required this.loginId,
+    required this.nickname,
+    this.name,
+    this.phone,
+    this.profileEmoji,
+  });
+
+  /// 프로필 이모지를 고르지 않았을 때
+  static const defaultEmoji = '🤖';
 
   final int userId;
   final String loginId; // 로그인 아이디 (영문 소문자·숫자 4~20자)
   final String nickname;
   final String? name;
   final String? phone;
+  final String? profileEmoji; // 프로필 꾸미기 (null 이면 기본)
+
+  String get emoji => (profileEmoji == null || profileEmoji!.isEmpty) ? defaultEmoji : profileEmoji!;
+
+  User copyWith({String? nickname, String? profileEmoji}) => User(
+        userId: userId,
+        loginId: loginId,
+        nickname: nickname ?? this.nickname,
+        name: name,
+        phone: phone,
+        profileEmoji: profileEmoji ?? this.profileEmoji,
+      );
+}
+
+/// 알림 수신 설정 (마이 > 설정, V17)
+/// - 서비스 알림: 주문·배달현황, 리뷰 작성 요청 (기본 켜짐)
+/// - 혜택 알림(광고성): 동의한 사람만. 야간(21~08시)은 따로 동의 (기본 꺼짐)
+class NotificationSettings {
+  const NotificationSettings({
+    required this.orderPush,
+    required this.reviewPush,
+    required this.marketingPush,
+    required this.nightPush,
+    this.marketingPushAt,
+    this.nightPushAt,
+  });
+
+  final bool orderPush;
+  final bool reviewPush;
+  final bool marketingPush;
+  final bool nightPush;
+  final DateTime? marketingPushAt; // 혜택 동의·철회 시각 (처리 결과 안내용)
+  final DateTime? nightPushAt;
+
+  NotificationSettings copyWith({
+    bool? orderPush,
+    bool? reviewPush,
+    bool? marketingPush,
+    bool? nightPush,
+    DateTime? marketingPushAt,
+    DateTime? nightPushAt,
+  }) =>
+      NotificationSettings(
+        orderPush: orderPush ?? this.orderPush,
+        reviewPush: reviewPush ?? this.reviewPush,
+        marketingPush: marketingPush ?? this.marketingPush,
+        nightPush: nightPush ?? this.nightPush,
+        marketingPushAt: marketingPushAt ?? this.marketingPushAt,
+        nightPushAt: nightPushAt ?? this.nightPushAt,
+      );
 }
 
 class StoreCategory {
@@ -534,9 +594,12 @@ String categoryEmoji(String name) {
 }
 
 /// 알림센터 한 줄 (DUDU-93). Flutter의 Notification과 이름이 겹쳐서 AppNotification
+/// 공통 발송 이후: 주문 말고도 리뷰 요청·쿠폰·타임딜 알림이 들어옴 (type + targetId)
 class AppNotification {
   const AppNotification({
     required this.notificationId,
+    this.type = 'ORDER',
+    this.targetId,
     required this.orderId,
     required this.status,
     required this.title,
@@ -546,8 +609,13 @@ class AppNotification {
   });
 
   final int notificationId;
-  final int orderId; // 누르면 이 주문의 추적 화면으로
-  final String status; // 알림 당시 주문 상태 (ACCEPTED 등)
+  final String type; // ORDER / REVIEW / COUPON / TIMEDEAL
+  final int? targetId; // 누르면 갈 대상 번호 (주문·쿠폰 이벤트·타임딜)
+  final int? orderId; // 주문 알림만 (그 외는 null)
+  final String? status; // 주문 알림만: 알림 당시 주문 상태 (ACCEPTED 등)
+
+  /// 누르면 갈 대상 번호 (예전 알림은 targetId 가 없어서 주문 번호)
+  int get target => targetId ?? orderId ?? 0;
   final String title;
   final String body;
   final bool read;
@@ -555,6 +623,8 @@ class AppNotification {
 
   AppNotification copyWith({bool? read}) => AppNotification(
         notificationId: notificationId,
+        type: type,
+        targetId: targetId,
         orderId: orderId,
         status: status,
         title: title,
@@ -573,7 +643,7 @@ class NotificationPage {
   final bool hasNext;
 }
 
-/// 진행 중인 선착순 쿠폰 이벤트 (홈 배너, DUDU-41)
+/// 선착순 쿠폰 이벤트 (홈 배너, DUDU-41). 진행 중이거나 곧 시작하는 것
 class CouponEvent {
   const CouponEvent({
     required this.eventId,
@@ -583,7 +653,10 @@ class CouponEvent {
     required this.totalQuantity,
     required this.remaining,
     required this.issued,
+    this.startsAt,
     this.endsAt,
+    this.open = true,
+    this.notifyRequested = false,
   });
 
   final int eventId;
@@ -593,11 +666,17 @@ class CouponEvent {
   final int totalQuantity;
   final int remaining; // 남은 수량
   final bool issued; // 내가 이미 받았는지
-  final DateTime? endsAt;
+  final DateTime? startsAt; // 받기 시작 시각
+  final DateTime? endsAt; // 받기 끝 시각
+  final bool open; // 지금 받을 수 있는 시간인지 (서버 시각 기준)
+  final bool notifyRequested; // 오픈 알림을 신청했는지
 
   bool get soldOut => remaining <= 0;
 
-  CouponEvent copyWith({int? remaining, bool? issued}) => CouponEvent(
+  /// 아직 시작 전 (오픈 알림 신청 가능)
+  bool get upcoming => !open && startsAt != null && DateTime.now().isBefore(endsAt ?? startsAt!);
+
+  CouponEvent copyWith({int? remaining, bool? issued, bool? open, bool? notifyRequested}) => CouponEvent(
         eventId: eventId,
         name: name,
         discountAmount: discountAmount,
@@ -605,7 +684,10 @@ class CouponEvent {
         totalQuantity: totalQuantity,
         remaining: remaining ?? this.remaining,
         issued: issued ?? this.issued,
+        startsAt: startsAt,
         endsAt: endsAt,
+        open: open ?? this.open,
+        notifyRequested: notifyRequested ?? this.notifyRequested,
       );
 }
 
@@ -636,4 +718,46 @@ class MyCoupon {
 
   /// 실제 할인액 (메뉴 금액을 넘지 않음, 서버와 같은 규칙)
   int discountFor(int menuAmount) => discountAmount < menuAmount ? discountAmount : menuAmount;
+}
+
+/// 가게·메뉴 검색 결과 (DUDU-40)
+class StoreSearchResult {
+  const StoreSearchResult({required this.stores, required this.matchedMenus, this.correctedQuery});
+
+  final List<Store> stores;
+  final Map<int, List<String>> matchedMenus; // 가게 ID → 검색어와 일치한 메뉴 이름
+  final String? correctedQuery; // 오타를 고쳐서 다시 찾았으면 고친 검색어 (예: 치킹 → 치킨)
+}
+
+/// 타임딜 선착순 반값 (DUDU-113). 남은 수량은 서버가 알려 주지 않음 (마감 여부만)
+class TimeDeal {
+  const TimeDeal({
+    required this.dealId,
+    required this.brandKeyword,
+    required this.menuKeyword,
+    required this.discountPercent,
+    required this.status,
+    this.startsAt,
+    this.endsAt,
+  });
+
+  final int dealId;
+  final String brandKeyword; // 예: BBQ
+  final String menuKeyword; // 예: 황금올리브
+  final int discountPercent; // 50 = 반값
+  final String status; // WAITING(시작 전) / OPEN(진행 중) / SOLD_OUT(마감)
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+
+  bool get isOpen => status == 'OPEN';
+  bool get soldOut => status == 'SOLD_OUT';
+
+  /// 타임딜 메뉴인지 (서버와 같은 규칙: 공백·기호(™ 등) 빼고 대문자로 바꿔서 이름이 같아야 함)
+  /// 포함이 아니라 같음 → 키워드가 "황금올리브치킨"이면 "황금올리브치킨™양념"은 대상 아님
+  bool matchesMenu(Menu menu) => _normalize(menu.menuName) == _normalize(menuKeyword);
+
+  /// 메뉴 1개 할인액 (서버와 같은 규칙: 10원 단위 버림)
+  int discountOf(int price) => price * discountPercent ~/ 100 ~/ 10 * 10;
+
+  static String _normalize(String value) => value.replaceAll(RegExp(r'[^0-9A-Za-z가-힣]'), '').toUpperCase();
 }

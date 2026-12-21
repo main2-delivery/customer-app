@@ -6,14 +6,16 @@ import '../../core/widgets.dart';
 import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../cart/cart_screen.dart';
+import '../voice/voice_order_sheet.dart';
 import 'menu_detail_sheet.dart';
 
 /// USR-04_가게상세_메뉴 / 가게상세_리뷰 / 가게상세_장바구니담김
 class StoreDetailScreen extends StatefulWidget {
-  const StoreDetailScreen({super.key, required this.store, this.initialTab = 0});
+  const StoreDetailScreen({super.key, required this.store, this.initialTab = 0, this.timeDeal});
 
   final Store store;
   final int initialTab;
+  final TimeDeal? timeDeal; // 타임딜 화면으로 들어왔을 때만 (DUDU-113)
 
   @override
   State<StoreDetailScreen> createState() => _StoreDetailScreenState();
@@ -63,6 +65,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       appBar: SubAppBar(
         title: store.storeName,
         actions: [
+          // 이 가게 메뉴를 말로 담기 (음성 주문)
+          IconButton(
+            tooltip: '말로 주문하기',
+            icon: const Icon(Icons.mic_none, color: AppColors.textSecondary),
+            onPressed: () => showVoiceOrderSheet(context, store: store),
+          ),
           // 찜 하트 (DUDU-76, 서버 저장)
           ListenableBuilder(
             listenable: AppScope.of(context).app,
@@ -82,11 +90,14 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       body: CustomScrollView(
         slivers: [
           if (_tab == 0) ...[
+            // 사진 + 가게 카드를 한 덩어리로 (따로 두면 스크롤 목록이 사진을 카드 위에 그려서 가게 이름이 가려짐)
             SliverToBoxAdapter(
-              child: SizedBox(height: 220, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
-            ),
-            SliverToBoxAdapter(
-              child: Transform.translate(offset: const Offset(0, -40), child: _StoreHeader(store: store)),
+              child: Column(
+                children: [
+                  SizedBox(height: 220, child: FoodImage(emoji: store.emoji, imageUrl: store.imageUrl, radius: 0, grayscale: !store.isOpen)),
+                  Transform.translate(offset: const Offset(0, -40), child: _StoreHeader(store: store)),
+                ],
+              ),
             ),
           ],
           if (_tab == 1) const SliverToBoxAdapter(child: SizedBox(height: 16)),
@@ -121,7 +132,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
           if (cart.isEmpty || cart.store?.storeId != store.storeId) return const SizedBox.shrink();
           return BottomCta(
             child: PrimaryButton(
-              label: '${cart.totalCount}개 · ${won(cart.menuAmount)}  장바구니 보기',
+              label: '${cart.totalCount}개 · ${won(cart.menuAmountAfterTimeDeal)}  장바구니 보기',
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
             ),
           );
@@ -177,7 +188,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
               }
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: _MenuTile(store: store, menu: row as Menu),
+                child: _MenuTile(store: store, menu: row as Menu, timeDeal: widget.timeDeal),
               );
             },
           ),
@@ -456,10 +467,11 @@ class _TabLabel extends StatelessWidget {
 }
 
 class _MenuTile extends StatelessWidget {
-  const _MenuTile({required this.store, required this.menu});
+  const _MenuTile({required this.store, required this.menu, this.timeDeal});
 
   final Store store;
   final Menu menu;
+  final TimeDeal? timeDeal;
 
   @override
   Widget build(BuildContext context) {
@@ -481,7 +493,7 @@ class _MenuTile extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: disabled ? null : () => showMenuDetailSheet(context, store: store, menu: menu),
+          onTap: disabled ? null : () => showMenuDetailSheet(context, store: store, menu: menu, timeDeal: timeDeal),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -490,6 +502,15 @@ class _MenuTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // 타임딜 대상 메뉴 표시 (DUDU-113)
+                      if (!disabled && timeDeal != null && timeDeal!.matchesMenu(menu)) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(color: AppColors.dangerLight, borderRadius: BorderRadius.circular(8)),
+                          child: Text('타임딜 ${timeDeal!.discountPercent}%', style: AppText.small.copyWith(color: AppColors.danger, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
                       if (menu.isRepresentative) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -512,6 +533,12 @@ class _MenuTile extends StatelessWidget {
                       Row(
                         children: [
                           Text(menu.price == null ? '가격 문의' : won(menu.price!), style: AppText.price.copyWith(color: textColor)),
+                          // 타임딜 메뉴는 반값 가격도 같이 (1개만)
+                          if (!disabled && timeDeal != null && timeDeal!.matchesMenu(menu)) ...[
+                            const SizedBox(width: 8),
+                            Text('→ ${won(menu.price! - timeDeal!.discountOf(menu.price!))}',
+                                style: AppText.price.copyWith(color: AppColors.danger)),
+                          ],
                           if (disabled) ...[
                             const SizedBox(width: 8),
                             Container(

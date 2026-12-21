@@ -8,6 +8,7 @@ import 'api_config.dart';
 import 'http/client_factory.dart';
 import 'http/sse.dart';
 import 'models.dart';
+import 'voice_order.dart';
 
 /// 실제 백엔드(customer-server)와 통신하는 API
 ///
@@ -28,6 +29,8 @@ class HttpDdipApi implements DdipApi {
 
   /// 가게 목록에서 받은 가게 (장바구니·주문 화면에서 아이콘·거리 등을 채울 때 씀)
   final Map<int, Store> _storeCache = {};
+  // 메뉴 사진 (메뉴 번호 → 사진 주소). 서버 장바구니 응답에는 사진이 없어서 메뉴판에서 받은 값을 씀
+  final Map<int, String?> _menuImageCache = {};
 
   static const _timeout = Duration(seconds: 10);
   // 결제 승인은 서버가 토스 응답을 최대 30초 기다리므로(TossPaymentsClient readTimeout) 그보다 길게
@@ -185,6 +188,7 @@ class HttpDdipApi implements DdipApi {
       loginId: _str(json['loginId']),
       nickname: _str(json['nickname']),
       name: json['name'] as String?,
+      profileEmoji: json['profileEmoji'] as String?,
     );
   }
 
@@ -205,6 +209,8 @@ class HttpDdipApi implements DdipApi {
     required String name,
     required String nickname,
     required String phone,
+    bool marketingPush = false,
+    bool nightPush = false,
   }) async {
     final data = await _send('POST', '${_authPath}signup', body: {
       'loginId': loginId.trim(),
@@ -212,6 +218,8 @@ class HttpDdipApi implements DdipApi {
       'name': name.trim(),
       'nickname': nickname.trim(),
       'phone': phone.trim(),
+      'marketingPush': marketingPush,
+      'nightPush': marketingPush && nightPush,
     });
     final json = data is Map<String, dynamic> ? data : const <String, dynamic>{};
     return User(
@@ -379,6 +387,9 @@ class HttpDdipApi implements DdipApi {
       'page': '$page',
       'size': paged ? '$size' : '50',
       if (categoryId != null) 'categoryId': '$categoryId',
+      // 서버 기본은 추천순(DUDU-38)이라 거리순·별점순은 직접 알려 줌
+      if (sort == 'distance') 'sort': 'DISTANCE',
+      if (sort == 'rating') 'sort': 'RATING',
     }) as List<dynamic>;
 
     var stores = [for (final json in data.cast<Map<String, dynamic>>()) _storeFromList(json)];
@@ -391,8 +402,36 @@ class HttpDdipApi implements DdipApi {
     if (k.isNotEmpty) {
       stores = stores.where((s) => s.storeName.contains(k) || s.categoryName.contains(k)).toList();
     }
-    if (sort == 'rating') stores.sort((a, b) => b.rating.compareTo(a.rating));
     return stores;
+  }
+
+  @override
+  Future<StoreSearchResult> searchStores(String query) async {
+    final data = await _send('GET', '/api/customer/search', query: {'q': query.trim(), 'size': '50'})
+        as Map<String, dynamic>;
+    final stores = <Store>[];
+    final matchedMenus = <int, List<String>>{};
+    for (final item in (data['stores'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>()) {
+      final store = _storeFromList(item['store'] as Map<String, dynamic>);
+      _storeCache[store.storeId] = store;
+      stores.add(store);
+      matchedMenus[store.storeId] = [
+        for (final name in (item['matchedMenus'] as List<dynamic>? ?? const [])) name as String,
+      ];
+    }
+    return StoreSearchResult(
+      stores: stores,
+      matchedMenus: matchedMenus,
+      correctedQuery: data['correctedQuery'] as String?,
+    );
+  }
+
+  @override
+  Future<List<String>> suggest(String query) async {
+    final text = query.trim();
+    if (text.isEmpty) return [];
+    final data = await _send('GET', '/api/customer/search/suggest', query: {'q': text}) as Map<String, dynamic>;
+    return [for (final name in (data['suggestions'] as List<dynamic>? ?? const [])) name as String];
   }
 
   Store _storeFromList(Map<String, dynamic> json) {
@@ -451,6 +490,9 @@ class HttpDdipApi implements DdipApi {
   Future<List<Menu>> getMenus(int storeId) async {
     final data = await _send('GET', '/api/customer/stores/$storeId/menus') as List<dynamic>;
     final emoji = _storeCache[storeId]?.emoji ?? '🍽️';
+    for (final json in data.cast<Map<String, dynamic>>()) {
+      _menuImageCache[_int(json['menuId'])] = json['imageUrl'] as String?;   // 장바구니 사진용
+    }
     return [
       for (final json in data.cast<Map<String, dynamic>>())
         Menu(
@@ -473,6 +515,36 @@ class HttpDdipApi implements DdipApi {
   // ---------------------------------------------------------------------------
 
   // ---------------------------------------------------------------------------
+  // 타임딜 (DUDU-113)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<TimeDeal?> getCurrentTimeDeal() async {
+    final json = await _send('GET', '/api/customer/timedeals/current');
+    if (json == null) return null; // 진행 중인 타임딜 없음
+    final data = json as Map<String, dynamic>;
+    return TimeDeal(
+      dealId: _int(data['dealId']),
+      brandKeyword: _str(data['brandKeyword']),
+      menuKeyword: _str(data['menuKeyword']),
+      discountPercent: _int(data['discountPercent']),
+      status: _str(data['status']),
+      startsAt: _date(data['startsAt']),
+      endsAt: _date(data['endsAt']),
+    );
+  }
+
+  @override
+  Future<List<Store>> getTimeDealStores(int dealId) async {
+    final data = await _send('GET', '/api/customer/timedeals/$dealId/stores') as List<dynamic>;
+    final stores = [for (final json in data.cast<Map<String, dynamic>>()) _storeFromList(json)];
+    for (final store in stores) {
+      _storeCache[store.storeId] = store;
+    }
+    return stores;
+  }
+
+  // ---------------------------------------------------------------------------
   // 선착순 쿠폰 (DUDU-41)
   // ---------------------------------------------------------------------------
 
@@ -489,10 +561,19 @@ class HttpDdipApi implements DdipApi {
           totalQuantity: _int(json['totalQuantity']),
           remaining: _int(json['remaining']),
           issued: json['issued'] == true,
+          startsAt: _date(json['startsAt']),
           endsAt: _date(json['endsAt']),
+          open: json['open'] != false, // 예전 서버(필드 없음)는 진행 중만 내려줬으므로 true
+          notifyRequested: json['notifyRequested'] == true,
         ),
     ];
   }
+
+  @override
+  Future<void> requestCouponNotify(int eventId) => _send('POST', '/api/customer/coupon-events/$eventId/notify');
+
+  @override
+  Future<void> cancelCouponNotify(int eventId) => _send('DELETE', '/api/customer/coupon-events/$eventId/notify');
 
   @override
   Future<MyCoupon> issueCoupon(int eventId) async {
@@ -583,8 +664,10 @@ class HttpDdipApi implements DdipApi {
         for (final n in list)
           AppNotification(
             notificationId: _int(n['notificationId']),
-            orderId: _int(n['orderId']),
-            status: _str(n['status']),
+            type: n['type'] == null ? 'ORDER' : _str(n['type']),
+            targetId: n['targetId'] == null ? null : _int(n['targetId']),
+            orderId: n['orderId'] == null ? null : _int(n['orderId']),
+            status: n['status'] == null ? null : _str(n['status']),
             title: _str(n['title']),
             body: _str(n['body']),
             read: n['read'] == true,
@@ -600,6 +683,51 @@ class HttpDdipApi implements DdipApi {
   Future<void> markNotificationRead(int notificationId) =>
       _send('PATCH', '/api/customer/notifications/$notificationId/read');
 
+  // ---------------------------------------------------------------------------
+  // 마이 > 설정 (알림 수신 설정 V17, 프로필·비밀번호)
+  // ---------------------------------------------------------------------------
+
+  NotificationSettings _settingsFrom(Object? data) {
+    final json = data as Map<String, dynamic>;
+    return NotificationSettings(
+      orderPush: json['orderPush'] != false,
+      reviewPush: json['reviewPush'] != false,
+      marketingPush: json['marketingPush'] == true,
+      nightPush: json['nightPush'] == true,
+      marketingPushAt: _date(json['marketingPushAt']),
+      nightPushAt: _date(json['nightPushAt']),
+    );
+  }
+
+  @override
+  Future<NotificationSettings> getNotificationSettings() async =>
+      _settingsFrom(await _send('GET', '/api/customer/me/notification-settings'));
+
+  @override
+  Future<NotificationSettings> updateNotificationSettings(
+      {bool? orderPush, bool? reviewPush, bool? marketingPush, bool? nightPush}) async {
+    final body = <String, Object>{
+      'orderPush': ?orderPush, // null 이면 항목을 아예 안 넣음 (바꿀 것만 전송)
+      'reviewPush': ?reviewPush,
+      'marketingPush': ?marketingPush,
+      'nightPush': ?nightPush,
+    };
+    return _settingsFrom(await _send('PATCH', '/api/customer/me/notification-settings', body: body));
+  }
+
+  @override
+  Future<User> updateProfile({String? nickname, String? profileEmoji}) async {
+    final body = <String, Object>{
+      'nickname': ?nickname?.trim(),
+      'profileEmoji': ?profileEmoji,
+    };
+    return _userFrom(await _send('PATCH', '/api/customer/me/profile', body: body));
+  }
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) =>
+      _send('PATCH', '/api/customer/me/password', body: {'currentPassword': currentPassword, 'newPassword': newPassword});
+
   // 토큰에 ':' 같은 문자가 있어서 주소에 넣을 때 인코딩
   @override
   Future<void> registerDevice(String fcmToken) =>
@@ -608,6 +736,21 @@ class HttpDdipApi implements DdipApi {
   @override
   Future<void> unregisterDevice(String fcmToken) =>
       _send('DELETE', '/api/customer/devices/${Uri.encodeComponent(fcmToken)}');
+
+  // ---------------------------------------------------------------------------
+  // 음성 주문 (STT 주문 자동화 에이전트)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<VoiceOrderDraft> parseVoiceOrder(String text, {int? storeId}) async {
+    final json = await _send(
+      'POST',
+      '/api/customer/voice-orders/parse',
+      body: {'text': text, 'storeId': storeId},
+      timeout: const Duration(seconds: 25), // 에이전트(LLM)가 몇 초 걸릴 수 있음
+    ) as Map<String, dynamic>;
+    return VoiceOrderDraft.fromJson(json);
+  }
 
   // ---------------------------------------------------------------------------
   // 주소 (DUDU-19)
@@ -695,6 +838,28 @@ class HttpDdipApi implements DdipApi {
   // 장바구니 (DUDU-21)
   // ---------------------------------------------------------------------------
 
+  // 장바구니 응답 → 화면용. 사진을 모르는 메뉴가 있으면 그 가게 메뉴판을 한 번 받아 사진을 채움
+  // (앱을 새로 켜고 가게에 들어가기 전에 장바구니부터 열어도 사진이 보이게)
+  Future<CartSnapshot> _cartWithImages(Object? data) async {
+    if (data is Map<String, dynamic>) {
+      final storeId = (data['storeId'] as num?)?.toInt();
+      final items = (data['items'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+      final missing = items.any((json) => !_menuImageCache.containsKey(_int(json['menuId'])));
+      if (storeId != null && missing) {
+        try {
+          await getMenus(storeId);
+        } on ApiException {
+          // 사진을 못 받아도 장바구니는 그대로 보여 줌 (이모지)
+        }
+        // 메뉴판에 없는 메뉴(삭제 등)는 사진 없음으로 기록 → 장바구니를 열 때마다 다시 받지 않게
+        for (final json in items) {
+          _menuImageCache.putIfAbsent(_int(json['menuId']), () => null);
+        }
+      }
+    }
+    return _cart(data);
+  }
+
   CartSnapshot _cart(Object? data) {
     if (data is! Map<String, dynamic>) return CartSnapshot.empty;
     final storeId = (data['storeId'] as num?)?.toInt();
@@ -731,17 +896,18 @@ class HttpDdipApi implements DdipApi {
         price: orderable || unitPrice > 0 ? unitPrice : null,
         emoji: emoji,
         isSoldOut: !orderable, // 품절·숨김·삭제·가격 없음이면 서버가 orderable=false
+        imageUrl: _menuImageCache[_int(json['menuId'])],   // 메뉴판에서 받아 둔 사진
       ),
     );
   }
 
   @override
-  Future<CartSnapshot> getCart() async => _cart(await _send('GET', '/api/customer/cart'));
+  Future<CartSnapshot> getCart() async => _cartWithImages(await _send('GET', '/api/customer/cart'));
 
   @override
   Future<CartSnapshot> addCartItem({required Store store, required Menu menu, required int quantity, bool clearExisting = false}) async {
     _storeCache.putIfAbsent(store.storeId, () => store);
-    return _cart(await _send('POST', '/api/customer/cart/items', body: {
+    return _cartWithImages(await _send('POST', '/api/customer/cart/items', body: {
       'menuId': menu.menuId,
       'quantity': quantity,
       'clearExisting': clearExisting,
@@ -750,11 +916,11 @@ class HttpDdipApi implements DdipApi {
 
   @override
   Future<CartSnapshot> changeCartQuantity(String cartItemId, int quantity) async =>
-      _cart(await _send('PUT', '/api/customer/cart/items/$cartItemId', body: {'quantity': quantity}));
+      _cartWithImages(await _send('PUT', '/api/customer/cart/items/$cartItemId', body: {'quantity': quantity}));
 
   @override
   Future<CartSnapshot> removeCartItem(String cartItemId) async =>
-      _cart(await _send('DELETE', '/api/customer/cart/items/$cartItemId'));
+      _cartWithImages(await _send('DELETE', '/api/customer/cart/items/$cartItemId'));
 
   @override
   Future<void> clearCart() => _send('DELETE', '/api/customer/cart');
@@ -774,6 +940,7 @@ class HttpDdipApi implements DdipApi {
     String? requestRider,
     int? expectedDeliveryFee,
     int? couponId,
+    int? timeDealId,
   }) async {
     // 서버 요청사항은 한 칸이라 가게·배달 요청을 한 줄로 합침
     final note = [
@@ -790,6 +957,8 @@ class HttpDdipApi implements DdipApi {
       'expectedDeliveryFee': expectedDeliveryFee,
       // 쓸 쿠폰. 할인액은 서버가 계산 (쿠폰 검증 실패면 COUPON_* 에러, DUDU-41)
       'couponId': couponId,
+      // 타임딜 화면으로 들어와 담은 주문만 보냄. 반값 할인액·선착순 판정은 서버가 함 (DUDU-113)
+      'timeDealId': timeDealId,
     }) as Map<String, dynamic>;
     final orderId = _int(json['orderId']);
     // 결제대기면 토스 결제창으로. 같은 orderKey로 다시 눌렀는데 이미 결제된 주문이면 바로 추적 화면으로
