@@ -1,3 +1,14 @@
+import java.io.FileInputStream
+import java.util.Properties
+
+// 서명 키 (CD): CI가 Secret으로 android/key.properties + 키 파일을 만들면 그걸로, 없으면(로컬) 지금처럼 디버그 키
+// CD에는 이 PC의 디버그 키를 그대로 넣음 → 카카오 콘솔에 등록된 키 해시와 같아서 지도가 뜨고, 이미 깔린 앱도 덮어 설치됨
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -29,11 +40,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // key.properties 가 있으면(CD) 그 키, 없으면(로컬) 디버그 키 → 로컬 flutter run --release 는 그대로 동작
+            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 }

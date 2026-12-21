@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      # 정보(info) 수준 안내는 실패로 보지 않고, 경고·에러만 실패
+      - run: flutter analyze --no-fatal-infos
+
+      # 테스트 폴더가 있을 때만 실행
+      - run: |
+          if [ -d test ]; then flutter test; else echo "test 폴더 없음 → 건너뜀"; fi
+
+      # 웹으로 빌드되는지만 확인 (키 없이 빌드. 실제 배포 빌드는 CD에서 키를 넣어서)
+      - run: flutter build web --release
