@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
+import '../screens/chat/chat_screen.dart';
 import '../screens/coupon/coupon_event_screen.dart';
 import '../screens/order/order_detail_screen.dart';
 import '../screens/order/order_tracking_screen.dart';
@@ -11,6 +12,7 @@ import '../screens/timedeal/timedeal_screen.dart';
 /// - REVIEW: 주문 상세 화면 → 리뷰 쓰기 버튼 (targetId = 주문 번호)
 /// - COUPON: 선착순 쿠폰 화면 (targetId = 쿠폰 이벤트 번호)
 /// - TIMEDEAL: 타임딜 가게 목록 화면 (targetId = 타임딜 번호)
+/// - CHAT: 채팅 상담 화면 (종료 예고 푸시, targetId = 0)
 class PushTarget {
   const PushTarget(this.type, this.targetId);
 
@@ -35,6 +37,9 @@ Future<void> openPushTarget(
   required void Function(String message) onMessage,
 }) async {
   switch (target.type) {
+    case 'CHAT':
+      navigator.push(MaterialPageRoute(builder: (_) => const ChatScreen()));
+      return;
     case 'REVIEW':
       navigator.push(MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: target.targetId)));
       return;

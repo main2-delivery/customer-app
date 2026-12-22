@@ -72,7 +72,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21 # 최신 안드로이드 빌드 도구(lint)가 자바 21 기능(List.removeLast)을 씀. 17이면 release 빌드 중 lint가 죽음
+          cache: gradle # Gradle·Kotlin 파일 재사용 (Maven 429 방지, 빌드 시간 단축)
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
