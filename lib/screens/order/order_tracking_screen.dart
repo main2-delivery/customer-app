@@ -491,12 +491,13 @@ class _TrackingSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_robot?.name ?? order.robotName, style: AppText.bodyBold),
+                        Text(_robot?.name ?? order.robotName,
+                            style: AppText.caption.copyWith(color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
                         const SizedBox(height: 2),
-                        // 1초마다 이 한 줄만 다시 그림
+                        // 1초마다 이 한 줄만 다시 그림. 남은 시간은 제목만큼 크게, 숫자는 주황
                         ValueListenableBuilder<TrackingRobot?>(
                           valueListenable: liveRobot,
-                          builder: (context, live, _) => Text(_robotStatusText(live), style: AppText.caption),
+                          builder: (context, live, _) => _BigStatusText(_robotStatusText(live)),
                         ),
                       ],
                     ),
@@ -664,5 +665,30 @@ class _StepIndicator extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// 로봇 카드의 남은 시간 ("도착까지 약 22초"): 제목 크기, 숫자만 주황색
+class _BigStatusText extends StatelessWidget {
+  const _BigStatusText(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppText.title.copyWith(fontSize: 21, fontWeight: FontWeight.w800, height: 1.25);
+    final spans = <TextSpan>[];
+    text.splitMapJoin(
+      RegExp(r'[0-9.,]+(초|분|m|km)?'),
+      onMatch: (m) {
+        spans.add(TextSpan(text: m[0], style: const TextStyle(color: AppColors.primary)));
+        return '';
+      },
+      onNonMatch: (t) {
+        spans.add(TextSpan(text: t));
+        return '';
+      },
+    );
+    return Text.rich(TextSpan(children: spans), style: style, maxLines: 2);
   }
 }
