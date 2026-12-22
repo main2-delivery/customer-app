@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
     show
@@ -27,6 +28,18 @@ import '../../data/models.dart';
 /// 안드로이드 카카오 SDK는 그림을 등록하지 않은 마커를 "글자만" 그리고,
 /// 이 플러그인은 안드로이드에서 영역 맞추기(fromBounds)를 지원하지 않아서
 /// 모든 마커에 그림 스타일을 등록하고, 카메라는 가운데·확대 수준을 직접 계산함
+/// 지도에서 일어난 일 (최근 40줄). 앱(APK)은 adb 없이 원인을 보려고 화면에서 확인
+/// → 추적 화면 오른쪽 위 ◎ 버튼을 길게 누르면 보임
+final ValueNotifier<List<String>> trackingMapLog = ValueNotifier(const []);
+
+void _log(String message) {
+  final now = DateTime.now();
+  final t = '${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+  debugPrint('[TrackingKakaoMap] $message');
+  final list = [...trackingMapLog.value, '$t $message'];
+  trackingMapLog.value = list.length > 40 ? list.sublist(list.length - 40) : list;
+}
+
 class TrackingKakaoMap extends StatefulWidget {
   const TrackingKakaoMap({
     super.key,
@@ -35,6 +48,7 @@ class TrackingKakaoMap extends StatefulWidget {
     this.liveRobot,
     this.bottomCover = 0,
     this.topCover = 0,
+    this.recenter,
   });
 
   final TrackingPoints points;
@@ -44,6 +58,9 @@ class TrackingKakaoMap extends StatefulWidget {
   /// 지도 위를 덮는 아래 시트·위 버튼 높이 (px). 그 사이에 가게·집·로봇이 보이게 카메라를 맞춤
   final double bottomCover;
   final double topCover;
+
+  /// 값이 바뀌면 카메라를 다시 맞춤 (◎ 버튼)
+  final ValueListenable<int>? recenter;
 
   @override
   State<TrackingKakaoMap> createState() => _TrackingKakaoMapState();
@@ -56,7 +73,18 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
   static const _homeStyle = 'ddip_home';
   static const _dotStoreStyle = 'ddip_dot_store'; // 가게로 가는 길 (파랑)
   static const _dotCustomerStyle = 'ddip_dot_customer'; // 집으로 가는 길 (주황)
-  static const _maxDots = 90; // 경로 점 최대 개수 (마커라서 너무 많으면 느려짐)
+  // 경로: 플러그인에 선 그리기가 없어서 작은 점을 촘촘히 겹쳐 찍어 선처럼 보이게 함
+  static const _maxDots = 400; // 점 최대 개수
+  static const _minDotGapM = 4.0; // 점 사이 최소 간격 (m). 이보다 좁으면 너무 많아짐
+
+  // 화면에서 보일 크기 (논리 픽셀 = iPhone 16·갤럭시 S 기준 dp). 그림은 고해상도로 두고 실행할 때 줄임
+  static const _iconWidths = {
+    _robotStyle: 46.0,
+    _storeStyle: 34.0,
+    _homeStyle: 34.0,
+    _dotStoreStyle: 7.0,
+    _dotCustomerStyle: 7.0,
+  };
 
   final Set<String> _styles = {}; // 등록에 성공한 그림 스타일
   bool _syncing = false; // 로봇 마커를 지우고 다시 찍는 중 (1초마다 겹쳐 호출되지 않게)
@@ -95,13 +123,19 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
   void initState() {
     super.initState();
     widget.liveRobot?.addListener(_onLiveRobot);
+    widget.recenter?.addListener(_onRecenter);
+    trackingMapLog.value = const [];
+    _log('지도 만들기 (${kIsWeb ? '웹' : '앱'}) 로봇=${_points.robot?.phase ?? '없음'} 경로점=${_points.route.length}');
   }
 
   @override
   void dispose() {
     widget.liveRobot?.removeListener(_onLiveRobot);
+    widget.recenter?.removeListener(_onRecenter);
     super.dispose();
   }
+
+  void _onRecenter() => _step('카메라', _fitCamera);
 
   void _onLiveRobot() {
     if (_needsSync) _syncRobot();
@@ -113,7 +147,13 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
   Future<void> _onMapCreated(KakaoMapController map) async {
     _map = map;
     // 하나가 실패해도 나머지는 되게 단계마다 따로 잡음
+    // ★ 앱: 플러그인은 마커를 'default_label_layer_id' 층에 찍는데, 안드로이드에서는 그 층을 만들어 주지 않음
+    //   → 모든 마커가 "layer is null"(E002)로 실패해서 핀·로봇이 하나도 안 보였음. 먼저 층을 만듦 (웹은 필요 없음)
+    if (!kIsWeb) {
+      await _step('마커 층 만들기', () => map.addMarkerLayer(layerId: KakaoMapController.defaultLabelLayerId, zOrder: 10000));
+    }
     await _step('그림 등록', _registerStyles);
+    _log('그림 등록됨: ${_styles.isEmpty ? '없음' : _styles.join(', ')}');
     await _step('가게·집 핀', () async {
       await map.addMarker(markerOption: _pin('store', _store, widget.storeName, _storeStyle));
       await map.addMarker(markerOption: _pin('home', _home, '우리 집', _homeStyle));
@@ -127,8 +167,9 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     try {
       // 플러그인이 네이티브 응답을 안 주면 영원히 기다리지 않게
       await run().timeout(const Duration(seconds: 5));
+      _log('$name 완료');
     } catch (e) {
-      debugPrint('[TrackingKakaoMap] $name 실패: $e');
+      _log('$name 실패: $e');
     }
   }
 
@@ -168,7 +209,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     };
     for (final entry in files.entries) {
       try {
-        final bytes = await _asset(entry.value);
+        final bytes = await _scaledPng(entry.value, _iconWidths[entry.key]!);
         final withText = entry.key == _robotStyle || entry.key == _storeStyle || entry.key == _homeStyle;
         await map.registerMarkerStyles(styles: [
           MarkerStyle(
@@ -191,14 +232,28 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
         ]).timeout(const Duration(seconds: 3));
         _styles.add(entry.key);
       } catch (e) {
-        debugPrint('[TrackingKakaoMap] ${entry.key} 그림 등록 실패 (기본 마커로): $e');
+        _log('${entry.key} 그림 등록 실패 (기본 마커로): $e');
       }
     }
   }
 
-  static Future<Uint8List> _asset(String path) async {
+  /// 그림을 화면 크기에 맞게 줄여서 PNG로
+  /// - 앱: 카카오 안드로이드 SDK는 그림 픽셀을 그대로 그려서(밀도 보정 없음) dp × 화면 배율로 만듦
+  /// - 웹: 그림 픽셀 = 화면 픽셀이라 dp 그대로
+  Future<Uint8List> _scaledPng(String path, double logicalWidth) async {
     final data = await rootBundle.load(path);
-    return data.buffer.asUint8List();
+    final original = data.buffer.asUint8List();
+    final ratio = kIsWeb ? 1.0 : View.of(context).devicePixelRatio;
+    final width = (logicalWidth * ratio).round();
+    try {
+      final codec = await ui.instantiateImageCodec(original, targetWidth: width);
+      final frame = await codec.getNextFrame();
+      final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+      return png == null ? original : png.buffer.asUint8List();
+    } catch (e) {
+      _log('그림 크기 줄이기 실패, 원본 사용: $path $e');
+      return original;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -230,9 +285,10 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     ];
     await map.addMarkers(markerOptions: options);
     _dotIds = [for (final o in options) o.id];
+    _log('경로 ${_points.routePhase} 점 ${options.length}개 (원래 ${_points.route.length}점)');
   }
 
-  /// 경로를 따라 같은 간격으로 점을 뽑음 (최소 12m, 최대 [_maxDots]개)
+  /// 경로를 따라 같은 간격으로 점을 뽑음 (최소 [_minDotGapM]m, 최대 [_maxDots]개)
   static List<(double, double)> _sample(List<(double, double)> path) {
     final seg = <double>[];
     var total = 0.0;
@@ -242,7 +298,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       total += d;
     }
     if (total <= 0) return [path.first, path.last];
-    final step = math.max(12.0, total / _maxDots);
+    final step = math.max(_minDotGapM, total / _maxDots);
     final out = <(double, double)>[];
     var next = 0.0; // 다음 점을 찍을 누적 거리
     var walked = 0.0;
@@ -279,7 +335,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     final robot = _wantedRobot;
     try {
       if (_shownRobot != null) {
-        await map.removeMarker(id: _robotMarkerId);
+        await map.removeMarker(id: _robotMarkerId).timeout(const Duration(seconds: 3));
       }
       if (robot != null) {
         await map.addMarker(
@@ -290,13 +346,17 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
             styleId: _styles.contains(_robotStyle) ? _robotStyle : null,
             rank: 100, // 경로 점·핀보다 위에
           ),
-        );
+        ).timeout(const Duration(seconds: 3));
+        if (_shownRobot == null) {
+          _log('로봇 찍음 ${robot.name} ${robot.phase} (${robot.lat.toStringAsFixed(5)}, ${robot.lng.toStringAsFixed(5)}) 그림=${_styles.contains(_robotStyle)}');
+        }
         _shownRobot = robot;
       } else {
+        if (_shownRobot != null || _points.robot != null) _log('로봇 안 찍음: ${_robot?.phase ?? '배정 전'}');
         _shownRobot = null; // 배정 전이거나 도착함 → 로봇 마커 없음
       }
     } catch (e) {
-      debugPrint('[TrackingKakaoMap] 로봇 마커 갱신 실패: $e');
+      _log('로봇 마커 갱신 실패: $e');
     } finally {
       _syncing = false;
     }
