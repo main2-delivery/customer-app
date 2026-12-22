@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -12,23 +13,37 @@ import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
         MarkerPerLevelStyle,
         MarkerStyle,
         MarkerTextStyle;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/map_config.dart';
 import '../../data/models.dart';
 
-/// 주문 추적 화면의 실제 카카오맵.
-/// 가게·우리 집에 마커를 찍고, 로봇이 배정되면 로봇 마커도 찍음 (DUDU-81).
-/// 로봇 위치가 바뀌면 지도를 다시 그리지 않고 로봇 마커만 옮김 (지운 뒤 새 위치에 다시 찍기).
-/// 위치는 SSE robot-location으로 1초마다 들어옴 (liveRobot, DUDU-37·81). 없으면 GET /tracking 값
+/// 주문 추적 화면의 실제 카카오맵 (웹·안드로이드·iOS)
+/// - 가게·우리 집 핀, 로봇(띱 로봇 그림), 로봇이 가는 길(티맵 경로를 점으로)을 찍음 (DUDU-81, #53)
+/// - 로봇 위치는 SSE robot-location으로 1초마다 (liveRobot). 바뀌면 로봇 마커만 옮김
+///
+/// 안드로이드 카카오 SDK는 그림을 등록하지 않은 마커를 "글자만" 그리고,
+/// 이 플러그인은 안드로이드에서 영역 맞추기(fromBounds)를 지원하지 않아서
+/// 모든 마커에 그림 스타일을 등록하고, 카메라는 가운데·확대 수준을 직접 계산함
 class TrackingKakaoMap extends StatefulWidget {
-  const TrackingKakaoMap({super.key, required this.points, required this.storeName, this.liveRobot});
+  const TrackingKakaoMap({
+    super.key,
+    required this.points,
+    required this.storeName,
+    this.liveRobot,
+    this.bottomCover = 0,
+    this.topCover = 0,
+  });
 
   final TrackingPoints points;
   final String storeName;
   final ValueListenable<TrackingRobot?>? liveRobot;
+
+  /// 지도 위를 덮는 아래 시트·위 버튼 높이 (px). 그 사이에 가게·집·로봇이 보이게 카메라를 맞춤
+  final double bottomCover;
+  final double topCover;
 
   @override
   State<TrackingKakaoMap> createState() => _TrackingKakaoMapState();
@@ -36,13 +51,21 @@ class TrackingKakaoMap extends StatefulWidget {
 
 class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
   static const _robotMarkerId = 'robot';
-  static const _robotStyleId = 'ddip_robot';
+  static const _robotStyle = 'ddip_robot';
+  static const _storeStyle = 'ddip_store';
+  static const _homeStyle = 'ddip_home';
+  static const _dotStoreStyle = 'ddip_dot_store'; // 가게로 가는 길 (파랑)
+  static const _dotCustomerStyle = 'ddip_dot_customer'; // 집으로 가는 길 (주황)
+  static const _maxDots = 90; // 경로 점 최대 개수 (마커라서 너무 많으면 느려짐)
 
-  bool _robotStyleReady = false; // 로봇 그림 스타일 등록 성공 (실패하면 기본 마커로)
-  bool _syncing = false; // 마커를 지우고 다시 찍는 중 (1초마다 겹쳐 호출되지 않게)
+  final Set<String> _styles = {}; // 등록에 성공한 그림 스타일
+  bool _syncing = false; // 로봇 마커를 지우고 다시 찍는 중 (1초마다 겹쳐 호출되지 않게)
 
   KakaoMapController? _map;
   TrackingRobot? _shownRobot; // 지금 지도에 찍혀 있는 로봇
+  List<String> _dotIds = []; // 지금 찍혀 있는 경로 점
+  String? _shownRouteKey; // 지금 찍혀 있는 경로 (단계 + 점 개수 + 첫 점)
+  Size _size = Size.zero;
 
   TrackingPoints get _points => widget.points;
 
@@ -51,6 +74,21 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     final fixed = _points.robot;
     if (fixed == null || fixed.phase == 'ARRIVED') return fixed;
     return widget.liveRobot?.value ?? fixed;
+  }
+
+  // 지도에 찍혀 있어야 할 로봇: 이동 중일 때만. 도착(ARRIVED)·배정 전이면 없음
+  TrackingRobot? get _wantedRobot {
+    final robot = _robot;
+    return (robot != null && robot.phase != 'ARRIVED') ? robot : null;
+  }
+
+  // 찍혀 있는 로봇과 찍혀야 할 로봇이 다를 때만 다시 맞춤 (같으면 안 부름 → 무한 반복 방지)
+  bool get _needsSync => !(_wantedRobot?.sameSpot(_shownRobot) ?? _shownRobot == null);
+
+  String? get _routeKey {
+    final r = _points.route;
+    if (r.length < 2) return null;
+    return '${_points.routePhase}:${r.length}:${r.first.$1}:${r.first.$2}';
   }
 
   @override
@@ -65,36 +103,42 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     super.dispose();
   }
 
-  // 지도에 찍혀 있어야 할 로봇: 이동 중일 때만. 도착(ARRIVED)·배정 전이면 없음
-  TrackingRobot? get _wantedRobot {
-    final robot = _robot;
-    return (robot != null && robot.phase != 'ARRIVED') ? robot : null;
-  }
-
-  // 찍혀 있는 로봇과 찍혀야 할 로봇이 다를 때만 다시 맞춤
-  // (예전엔 도착 로봇과 비교해서, 도착하면 "다르다"가 끝없이 나와 _syncRobot 이 자기 자신을 무한히 부름 → 화면 멈춤)
-  bool get _needsSync => !(_wantedRobot?.sameSpot(_shownRobot) ?? _shownRobot == null);
-
   void _onLiveRobot() {
     if (_needsSync) _syncRobot();
   }
+
   LatLng get _store => LatLng(latitude: _points.storeLat, longitude: _points.storeLng);
   LatLng get _home => LatLng(latitude: _points.destLat, longitude: _points.destLng);
 
   Future<void> _onMapCreated(KakaoMapController map) async {
     _map = map;
+    // 하나가 실패해도 나머지는 되게 단계마다 따로 잡음
+    await _step('그림 등록', _registerStyles);
+    await _step('가게·집 핀', () async {
+      await map.addMarker(markerOption: _pin('store', _store, widget.storeName, _storeStyle));
+      await map.addMarker(markerOption: _pin('home', _home, '우리 집', _homeStyle));
+    });
+    await _step('경로', _drawRoute);
+    await _step('로봇', _syncRobot);
+    await _step('카메라', _fitCamera);
+  }
+
+  Future<void> _step(String name, Future<void> Function() run) async {
     try {
-      // 마커 그림(스타일)을 따로 안 정하면 카카오 기본 마커가 찍힘. text는 마우스를 올리면 보이는 이름
-      await map.addMarker(markerOption: MarkerOption(id: 'store', latLng: _store, text: widget.storeName));
-      await map.addMarker(markerOption: MarkerOption(id: 'home', latLng: _home, text: '우리 집'));
-      await _registerRobotStyle(map);
-      await _syncRobot();
-      await _fitCamera();
+      // 플러그인이 네이티브 응답을 안 주면 영원히 기다리지 않게
+      await run().timeout(const Duration(seconds: 5));
     } catch (e) {
-      // 마커·카메라가 실패해도 지도 자체는 보이게 둠
-      debugPrint('[TrackingKakaoMap] 마커/카메라 설정 실패: $e');
+      debugPrint('[TrackingKakaoMap] $name 실패: $e');
     }
   }
+
+  MarkerOption _pin(String id, LatLng at, String text, String style) => MarkerOption(
+        id: id,
+        latLng: at,
+        text: text,
+        styleId: _styles.contains(style) ? style : null,
+        rank: 10,
+      );
 
   @override
   void didUpdateWidget(covariant TrackingKakaoMap oldWidget) {
@@ -103,9 +147,129 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       oldWidget.liveRobot?.removeListener(_onLiveRobot);
       widget.liveRobot?.addListener(_onLiveRobot);
     }
-    // 추적 정보를 다시 받았을 때 로봇만 갱신 (가게·집은 그대로)
+    // 추적 정보를 다시 받았을 때: 단계가 바뀌었으면 경로를 다시, 로봇은 위치가 다를 때만
+    if (_map != null && _routeKey != _shownRouteKey) _step('경로', _drawRoute);
     if (_needsSync) _syncRobot();
   }
+
+  // ---------------------------------------------------------------------------
+  // 그림 스타일
+  // ---------------------------------------------------------------------------
+
+  Future<void> _registerStyles() async {
+    final map = _map;
+    if (map == null) return;
+    const files = {
+      _robotStyle: 'assets/images/robot/robot_marker.png',
+      _storeStyle: 'assets/images/map/pin_store.png',
+      _homeStyle: 'assets/images/map/pin_home.png',
+      _dotStoreStyle: 'assets/images/map/route_dot_store.png',
+      _dotCustomerStyle: 'assets/images/map/route_dot_customer.png',
+    };
+    for (final entry in files.entries) {
+      try {
+        final bytes = await _asset(entry.value);
+        final withText = entry.key == _robotStyle || entry.key == _storeStyle || entry.key == _homeStyle;
+        await map.registerMarkerStyles(styles: [
+          MarkerStyle(
+            styleId: entry.key,
+            perLevels: [
+              MarkerPerLevelStyle.fromBytes(
+                bytes: bytes,
+                textStyle: withText
+                    ? const MarkerTextStyle(
+                        fontSize: 22,
+                        fontColorArgb: 0xFF191F28,
+                        strokeThickness: 4,
+                        strokeColorArgb: 0xFFFFFFFF,
+                      )
+                    : null,
+                level: 0,
+              ),
+            ],
+          ),
+        ]).timeout(const Duration(seconds: 3));
+        _styles.add(entry.key);
+      } catch (e) {
+        debugPrint('[TrackingKakaoMap] ${entry.key} 그림 등록 실패 (기본 마커로): $e');
+      }
+    }
+  }
+
+  static Future<Uint8List> _asset(String path) async {
+    final data = await rootBundle.load(path);
+    return data.buffer.asUint8List();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 경로 (티맵 길을 일정 간격의 점으로. 플러그인에 선 그리기가 없어서 작은 점 마커로 그림)
+  // ---------------------------------------------------------------------------
+
+  Future<void> _drawRoute() async {
+    final map = _map;
+    if (map == null) return;
+    final key = _routeKey;
+    if (_dotIds.isNotEmpty) {
+      await map.removeMarkers(ids: _dotIds);
+      _dotIds = [];
+    }
+    _shownRouteKey = key;
+    if (key == null) return;
+
+    final style = _points.routePhase == 'TO_STORE' ? _dotStoreStyle : _dotCustomerStyle;
+    if (!_styles.contains(style)) return; // 점 그림이 없으면 글자 마커가 잔뜩 찍히니 안 그림
+    final dots = _sample(_points.route);
+    final options = <MarkerOption>[
+      for (var i = 0; i < dots.length; i++)
+        MarkerOption(
+          id: 'route_$i',
+          latLng: LatLng(latitude: dots[i].$1, longitude: dots[i].$2),
+          styleId: style,
+          rank: 1,
+        ),
+    ];
+    await map.addMarkers(markerOptions: options);
+    _dotIds = [for (final o in options) o.id];
+  }
+
+  /// 경로를 따라 같은 간격으로 점을 뽑음 (최소 12m, 최대 [_maxDots]개)
+  static List<(double, double)> _sample(List<(double, double)> path) {
+    final seg = <double>[];
+    var total = 0.0;
+    for (var i = 1; i < path.length; i++) {
+      final d = _meters(path[i - 1], path[i]);
+      seg.add(d);
+      total += d;
+    }
+    if (total <= 0) return [path.first, path.last];
+    final step = math.max(12.0, total / _maxDots);
+    final out = <(double, double)>[];
+    var next = 0.0; // 다음 점을 찍을 누적 거리
+    var walked = 0.0;
+    for (var i = 1; i < path.length; i++) {
+      final len = seg[i - 1];
+      while (len > 0 && next <= walked + len) {
+        final t = (next - walked) / len;
+        final a = path[i - 1], b = path[i];
+        out.add((a.$1 + (b.$1 - a.$1) * t, a.$2 + (b.$2 - a.$2) * t));
+        next += step;
+      }
+      walked += len;
+    }
+    return out;
+  }
+
+  static double _meters((double, double) a, (double, double) b) {
+    const r = 6371000.0;
+    final lat = (a.$1 + b.$1) / 2 * math.pi / 180;
+    final dx = (b.$2 - a.$2) * math.pi / 180 * math.cos(lat) * r;
+    final dy = (b.$1 - a.$1) * math.pi / 180 * r;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 로봇
+  // ---------------------------------------------------------------------------
 
   // 로봇 마커를 지금 추적 정보에 맞춤: 없어졌으면 지우고, 생겼거나 움직였으면 새 위치에 다시 찍음
   Future<void> _syncRobot() async {
@@ -123,7 +287,8 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
             id: _robotMarkerId,
             latLng: LatLng(latitude: robot.lat, longitude: robot.lng),
             text: robot.name,
-            styleId: _robotStyleReady ? _robotStyleId : null, // 로봇 아이콘 (등록 실패 시 기본 핀)
+            styleId: _styles.contains(_robotStyle) ? _robotStyle : null,
+            rank: 100, // 경로 점·핀보다 위에
           ),
         );
         _shownRobot = robot;
@@ -139,64 +304,72 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     if (mounted && _needsSync) _syncRobot();
   }
 
-  // 로봇 마커 그림 등록: 띱 로봇 PNG (assets/images/robot/robot_marker.png)
-  Future<void> _registerRobotStyle(KakaoMapController map) async {
-    try {
-      final bytes = await _robotIconPng();
-      await map.registerMarkerStyles(styles: [
-        MarkerStyle(
-          styleId: _robotStyleId,
-          perLevels: [
-            MarkerPerLevelStyle.fromBytes(
-              bytes: bytes,
-              textStyle: const MarkerTextStyle(
-                fontSize: 22,
-                fontColorArgb: 0xFF191F28,
-                strokeThickness: 4,
-                strokeColorArgb: 0xFFFFFFFF,
-              ),
-              level: 0,
-            ),
-          ],
-        ),
-      ]);
-      _robotStyleReady = true;
-    } catch (e) {
-      debugPrint('[TrackingKakaoMap] 로봇 마커 그림 등록 실패, 기본 마커 사용: $e');
-    }
-  }
+  // ---------------------------------------------------------------------------
+  // 카메라: 가게·집·로봇·경로가 (위 버튼과 아래 시트 사이에) 다 보이게
+  // ---------------------------------------------------------------------------
 
-  // 로봇 마커 그림: 띱 배달 로봇 PNG (80px, 바닥 그림자 포함). 그리지 않고 파일 그대로 넘김
-  // (예전엔 Icons.smart_toy 글꼴로 그렸는데 웹에서 아이콘 글꼴이 늦게 뜨면 빈 동그라미가 됨)
-  static Future<Uint8List> _robotIconPng() async {
-    final data = await rootBundle.load('assets/images/robot/robot_marker.png');
-    return data.buffer.asUint8List();
-  }
-
-  // 가게·집(+로봇)이 한 화면에 다 보이게
   Future<void> _fitCamera() async {
     final map = _map;
     if (map == null) return;
     final robot = _robot;
-    final lats = [_points.storeLat, _points.destLat, if (robot != null) robot.lat];
-    final lngs = [_points.storeLng, _points.destLng, if (robot != null) robot.lng];
-    final bounds = LatLngBounds(
-      southwest: LatLng(latitude: lats.reduce(math.min), longitude: lngs.reduce(math.min)),
-      northeast: LatLng(latitude: lats.reduce(math.max), longitude: lngs.reduce(math.max)),
+    final lats = [_points.storeLat, _points.destLat, if (robot != null) robot.lat, for (final p in _points.route) p.$1];
+    final lngs = [_points.storeLng, _points.destLng, if (robot != null) robot.lng, for (final p in _points.route) p.$2];
+    final south = lats.reduce(math.min), north = lats.reduce(math.max);
+    final west = lngs.reduce(math.min), east = lngs.reduce(math.max);
+
+    if (kIsWeb) {
+      // 웹은 영역 맞추기를 지원 (지도 자체가 버튼·시트 사이에만 있음)
+      await map.moveCamera(
+        cameraUpdate: CameraUpdate.fromBounds(
+          LatLngBounds(
+            southwest: LatLng(latitude: south, longitude: west),
+            northeast: LatLng(latitude: north, longitude: east),
+          ),
+          padding: 60,
+        ),
+      );
+      return;
+    }
+
+    // 앱: 가운데 + 확대 수준을 직접 계산 (지도는 화면 전체, 위 버튼·아래 시트가 덮음)
+    final size = _size == Size.zero ? MediaQuery.sizeOf(context) : _size;
+    final visibleH = math.max(120.0, size.height - widget.topCover - widget.bottomCover) * 0.8; // 여백 20%
+    final visibleW = size.width * 0.8;
+    final midLat = (south + north) / 2;
+    final cosLat = math.cos(midLat * math.pi / 180);
+    final spanH = math.max((north - south) * 111320, 150.0); // 최소 150m
+    final spanW = math.max((east - west) * 111320 * cosLat, 150.0);
+    // 웹 메르카토르: 확대 수준 z 에서 1px = 156543 × cos(위도) / 2^z 미터
+    double zoomFor(double meters, double px) => math.log(156543.03 * cosLat * px / meters) / math.ln2;
+    final zoom = math.min(zoomFor(spanH, visibleH), zoomFor(spanW, visibleW)).floor().clamp(6, 19);
+    final metersPerPx = 156543.03 * cosLat / math.pow(2, zoom);
+    // 보이는 칸의 가운데가 지도 가운데보다 (아래 시트 - 위 버튼)/2 만큼 위 → 지도 가운데를 그만큼 아래(남쪽)로
+    final shiftPx = (widget.bottomCover - widget.topCover) / 2;
+    final centerLat = midLat - shiftPx * metersPerPx / 111320;
+    await map.moveCamera(
+      cameraUpdate: CameraUpdate(
+        position: LatLng(latitude: centerLat, longitude: (west + east) / 2),
+        zoomLevel: zoom,
+        type: 0,
+      ),
     );
-    await map.moveCamera(cameraUpdate: CameraUpdate.fromBounds(bounds, padding: 60));
   }
 
   @override
   Widget build(BuildContext context) {
-    return KakaoMap(
-      onMapCreated: _onMapCreated,
-      // 처음엔 두 곳의 가운데에서 시작 (마커를 찍은 뒤 다 보이게 다시 맞춤)
-      initialPosition: LatLng(
-        latitude: (_points.storeLat + _points.destLat) / 2,
-        longitude: (_points.storeLng + _points.destLng) / 2,
-      ),
-      initialLevel: MapConfig.initialLevel,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _size = constraints.biggest;
+        return KakaoMap(
+          onMapCreated: _onMapCreated,
+          // 처음엔 두 곳의 가운데에서 시작 (마커를 찍은 뒤 다 보이게 다시 맞춤)
+          initialPosition: LatLng(
+            latitude: (_points.storeLat + _points.destLat) / 2,
+            longitude: (_points.storeLng + _points.destLng) / 2,
+          ),
+          initialLevel: MapConfig.initialLevel,
+        );
+      },
     );
   }
 }

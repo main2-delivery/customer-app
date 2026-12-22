@@ -341,6 +341,8 @@ class TrackingPoints {
     required this.destLng,
     this.deliveryStatus,
     this.robot,
+    this.routePhase,
+    this.route = const [],
   });
 
   final double storeLat; // 가게
@@ -349,6 +351,8 @@ class TrackingPoints {
   final double destLng;
   final String? deliveryStatus; // WAITING / ASSIGNED / DELIVERING / DELIVERED (조리 완료 전이면 null, DUDU-81)
   final TrackingRobot? robot; // 배정된 로봇 (배정 전이면 null)
+  final String? routePhase; // 경로가 어느 단계 길인지: TO_STORE(가게로) / TO_CUSTOMER(집으로)
+  final List<(double, double)> route; // 로봇이 가는 길 [(위도, 경도)] (티맵, 없으면 빈 목록, #53)
 
   bool get waitingRobot => deliveryStatus == 'WAITING';
   bool get robotToStore => robot?.phase == 'TO_STORE';
