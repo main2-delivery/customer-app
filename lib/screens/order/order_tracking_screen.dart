@@ -76,7 +76,37 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     }
   }
 
-  String? _routeAskedFor; // 경로를 다시 받아 본 단계 (서버에 경로가 없어도 계속 요청하지 않게)
+  String? _routeAskedFor;
+  final ValueNotifier<int> _recenter = ValueNotifier(0); // ◎ 버튼 → 지도 카메라 다시 맞춤
+
+  void _showMapLog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('지도 기록', style: AppText.subtitle),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ValueListenableBuilder<List<String>>(
+            valueListenable: trackingMapLog,
+            builder: (context, lines, _) => SingleChildScrollView(
+              child: SelectableText(
+                [
+                  '추적 정보: 배달=${_points?.deliveryStatus} 로봇=${_points?.robot?.name}/${_points?.robot?.phase} '
+                      '경로=${_points?.routePhase}/${_points?.route.length ?? 0}점',
+                  '실시간 로봇: ${_liveRobot.value == null ? '아직 없음' : '${_liveRobot.value!.phase} ${_liveRobot.value!.remainingSeconds}초'}',
+                  '지도 준비: ${MapConfig.ready}',
+                  '',
+                  ...lines,
+                ].join('\n'),
+                style: AppText.small,
+              ),
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('닫기'))],
+      ),
+    );
+  } // 경로를 다시 받아 본 단계 (서버에 경로가 없어도 계속 요청하지 않게)
 
   bool _loadingPoints = false; // 1초마다 오는 위치 때문에 같은 요청이 겹치지 않게
 
@@ -171,7 +201,12 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                         children: [
                           _CircleButton(icon: Icons.arrow_back_ios_new, onTap: () => Navigator.of(context).maybePop()),
                           const Spacer(),
-                          _CircleButton(icon: Icons.my_location, onTap: () {}),
+                          // 누르면 가게·집·로봇이 다 보이게 다시 맞춤, 길게 누르면 지도 기록 (APK 원인 확인용)
+                          _CircleButton(
+                            icon: Icons.my_location,
+                            onTap: () => _recenter.value++,
+                            onLongPress: _showMapLog,
+                          ),
                         ],
                       ),
                       if (order.status == OrderStatus.cooked && (_points?.robotToStore ?? false)) ...[
@@ -244,20 +279,22 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         liveRobot: _liveRobot,
         topCover: top,
         bottomCover: bottom,
+        recenter: _recenter,
       );
     }
     return Padding(
       padding: EdgeInsets.only(top: top, bottom: bottom),
-      child: TrackingKakaoMap(points: points, storeName: order.storeName, liveRobot: _liveRobot),
+      child: TrackingKakaoMap(points: points, storeName: order.storeName, liveRobot: _liveRobot, recenter: _recenter),
     );
   }
 }
 
 class _CircleButton extends StatelessWidget {
-  const _CircleButton({required this.icon, required this.onTap});
+  const _CircleButton({required this.icon, required this.onTap, this.onLongPress});
 
   final IconData icon;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -269,6 +306,7 @@ class _CircleButton extends StatelessWidget {
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: 18)),
       ),
     );
