@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/theme.dart';
 import 'data/api.dart';
 import 'data/api_config.dart';
+import 'data/http/client_factory.dart' show loadSavedCookies;
 import 'data/http_api.dart';
 import 'data/map_config.dart';
 import 'screens/auth/login_screen.dart';
@@ -16,6 +17,9 @@ import 'state/push_target.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 앱: 저장해 둔 로그인 쿠키를 먼저 불러와야 시작 화면의 로그인 확인(restoreSession)이 통과함
+  await loadSavedCookies();
 
   // 지도 키가 있을 때만 카카오맵을 준비함. 실패하거나 8초 안에 안 끝나도 앱은 시작되고,
   // 원인은 실행 창(콘솔)에 찍힘. 이때는 지도 대신 가짜 지도가 나옴
