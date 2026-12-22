@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:kakao_maps_flutter/kakao_maps_flutter.dart'
     show
@@ -72,7 +73,18 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
   static const _homeStyle = 'ddip_home';
   static const _dotStoreStyle = 'ddip_dot_store'; // 가게로 가는 길 (파랑)
   static const _dotCustomerStyle = 'ddip_dot_customer'; // 집으로 가는 길 (주황)
-  static const _maxDots = 90; // 경로 점 최대 개수 (마커라서 너무 많으면 느려짐)
+  // 경로: 플러그인에 선 그리기가 없어서 작은 점을 촘촘히 겹쳐 찍어 선처럼 보이게 함
+  static const _maxDots = 400; // 점 최대 개수
+  static const _minDotGapM = 4.0; // 점 사이 최소 간격 (m). 이보다 좁으면 너무 많아짐
+
+  // 화면에서 보일 크기 (논리 픽셀 = iPhone 16·갤럭시 S 기준 dp). 그림은 고해상도로 두고 실행할 때 줄임
+  static const _iconWidths = {
+    _robotStyle: 46.0,
+    _storeStyle: 34.0,
+    _homeStyle: 34.0,
+    _dotStoreStyle: 7.0,
+    _dotCustomerStyle: 7.0,
+  };
 
   final Set<String> _styles = {}; // 등록에 성공한 그림 스타일
   bool _syncing = false; // 로봇 마커를 지우고 다시 찍는 중 (1초마다 겹쳐 호출되지 않게)
@@ -197,7 +209,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     };
     for (final entry in files.entries) {
       try {
-        final bytes = await _asset(entry.value);
+        final bytes = await _scaledPng(entry.value, _iconWidths[entry.key]!);
         final withText = entry.key == _robotStyle || entry.key == _storeStyle || entry.key == _homeStyle;
         await map.registerMarkerStyles(styles: [
           MarkerStyle(
@@ -225,9 +237,23 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     }
   }
 
-  static Future<Uint8List> _asset(String path) async {
+  /// 그림을 화면 크기에 맞게 줄여서 PNG로
+  /// - 앱: 카카오 안드로이드 SDK는 그림 픽셀을 그대로 그려서(밀도 보정 없음) dp × 화면 배율로 만듦
+  /// - 웹: 그림 픽셀 = 화면 픽셀이라 dp 그대로
+  Future<Uint8List> _scaledPng(String path, double logicalWidth) async {
     final data = await rootBundle.load(path);
-    return data.buffer.asUint8List();
+    final original = data.buffer.asUint8List();
+    final ratio = kIsWeb ? 1.0 : View.of(context).devicePixelRatio;
+    final width = (logicalWidth * ratio).round();
+    try {
+      final codec = await ui.instantiateImageCodec(original, targetWidth: width);
+      final frame = await codec.getNextFrame();
+      final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+      return png == null ? original : png.buffer.asUint8List();
+    } catch (e) {
+      _log('그림 크기 줄이기 실패, 원본 사용: $path $e');
+      return original;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -262,7 +288,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
     _log('경로 ${_points.routePhase} 점 ${options.length}개 (원래 ${_points.route.length}점)');
   }
 
-  /// 경로를 따라 같은 간격으로 점을 뽑음 (최소 12m, 최대 [_maxDots]개)
+  /// 경로를 따라 같은 간격으로 점을 뽑음 (최소 [_minDotGapM]m, 최대 [_maxDots]개)
   static List<(double, double)> _sample(List<(double, double)> path) {
     final seg = <double>[];
     var total = 0.0;
@@ -272,7 +298,7 @@ class _TrackingKakaoMapState extends State<TrackingKakaoMap> {
       total += d;
     }
     if (total <= 0) return [path.first, path.last];
-    final step = math.max(12.0, total / _maxDots);
+    final step = math.max(_minDotGapM, total / _maxDots);
     final out = <(double, double)>[];
     var next = 0.0; // 다음 점을 찍을 누적 거리
     var walked = 0.0;
