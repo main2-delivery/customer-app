@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -64,9 +64,19 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
 
   // 로봇 배정은 주문 상태가 COOKED 그대로라, 첫 위치가 오면 배달 단계·로봇 이름을 받으려고 한 번 다시 받음
   // (그 뒤로는 1초마다 오는 위치로 마커·로봇 카드만 갱신, 화면 전체는 다시 안 그림)
+  // 로봇 단계가 바뀌면(가게로 → 집으로) 그 단계 경로를 받으려고 한 번 더 (단계마다 한 번만)
   void _onLiveRobot() {
-    if (_liveRobot.value != null && _points?.robot == null) _loadPoints();
+    final live = _liveRobot.value;
+    if (live == null) return;
+    if (_points?.robot == null) {
+      _loadPoints();
+    } else if (live.phase != 'ARRIVED' && live.phase != _points?.routePhase && live.phase != _routeAskedFor) {
+      _routeAskedFor = live.phase;
+      _loadPoints();
+    }
   }
+
+  String? _routeAskedFor; // 경로를 다시 받아 본 단계 (서버에 경로가 없어도 계속 요청하지 않게)
 
   bool _loadingPoints = false; // 1초마다 오는 위치 때문에 같은 요청이 겹치지 않게
 
@@ -224,8 +234,20 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     // 웹에서는 지도 위에 겹친 버튼의 터치가 지도로 먹힐 수 있어서,
     // 위쪽 버튼 줄과 아래 시트 자리는 비우고 그 사이에만 지도를 둠
     final media = MediaQuery.of(context);
+    final top = media.padding.top + 60;
+    final bottom = media.size.height * 0.45; // 시트 처음 높이 (initialChildSize)
+    if (!kIsWeb) {
+      // 앱은 지도를 화면 꽉 채우고(빈 바탕이 안 보이게), 카메라만 버튼·시트 사이에 맞춤
+      return TrackingKakaoMap(
+        points: points,
+        storeName: order.storeName,
+        liveRobot: _liveRobot,
+        topCover: top,
+        bottomCover: bottom,
+      );
+    }
     return Padding(
-      padding: EdgeInsets.only(top: media.padding.top + 60, bottom: media.size.height * 0.45),
+      padding: EdgeInsets.only(top: top, bottom: bottom),
       child: TrackingKakaoMap(points: points, storeName: order.storeName, liveRobot: _liveRobot),
     );
   }

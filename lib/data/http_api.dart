@@ -1086,7 +1086,22 @@ class HttpDdipApi implements DdipApi {
       destLng: destLng,
       deliveryStatus: json['deliveryStatus'] as String?,
       robot: _trackingRobot(json['robot'] as Map<String, dynamic>?),
+      routePhase: (json['route'] as Map<String, dynamic>?)?['phase'] as String?,
+      route: _routePoints(json['route'] as Map<String, dynamic>?),
     );
+  }
+
+  // 배달 경로 {phase, points: [[위도, 경도], ...]} → [(위도, 경도)]. 없거나 형식이 이상하면 빈 목록
+  static List<(double, double)> _routePoints(Map<String, dynamic>? route) {
+    final points = route?['points'];
+    if (points is! List) return const [];
+    final out = <(double, double)>[];
+    for (final p in points) {
+      if (p is List && p.length >= 2 && p[0] is num && p[1] is num) {
+        out.add(((p[0] as num).toDouble(), (p[1] as num).toDouble()));
+      }
+    }
+    return out;
   }
 
   // SSE robot-location 한 건 → (주문 번호, 로봇). 형식이 이상하면 무시
