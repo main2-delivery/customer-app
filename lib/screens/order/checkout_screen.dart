@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -13,6 +15,8 @@ import '../../state/app_scope.dart';
 import '../address/address_sheet.dart';
 import '../my/coupon_box_screen.dart';
 import 'order_tracking_screen.dart';
+import 'payment_result_screen.dart';
+import 'payment_webview_screen.dart';
 
 /// USR-06_주문서 / USR-06_결제_로딩 (DUDU-47, 71)
 /// 결제하기 → 서버가 결제대기 주문 생성(금액 확정) → 토스 결제창(web/payment.html)
@@ -153,7 +157,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             builder: (dialogContext) => AlertDialog(
               title: const Text('결제창을 열 수 없어요', style: AppText.subtitle),
               content: Text(
-                '크롬(웹)에서 TOSS_CLIENT_KEY를 넣고 실행해야 결제할 수 있어요.\n(dart_defines.json 확인)',
+                '결제 키(TOSS_CLIENT_KEY)를 넣고 실행해야 결제할 수 있어요.\n(dart_defines.json 확인)',
                 style: AppText.caption,
               ),
               actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
@@ -161,7 +165,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           );
           return;
         }
-        openPaymentPage(PaymentConfig.paymentPageUrl(checkout)); // 같은 탭에서 이동 (앱을 떠남)
+        final url = PaymentConfig.paymentPageUrl(checkout);
+        if (kIsWeb) {
+          openPaymentPage(url); // 웹: 같은 탭에서 이동 (앱을 떠남)
+          return;
+        }
+        // 폰 앱: 앱 안 웹뷰로 결제 → 결과를 받으면 웹과 같은 결제 확인 화면에서 서버 승인
+        final navigator = Navigator.of(context);
+        final result = await navigator.push<PaymentReturn>(
+          MaterialPageRoute(builder: (_) => PaymentWebViewScreen(url: url)),
+        );
+        if (!mounted) return;
+        setState(() => _paying = false);
+        navigator.push(MaterialPageRoute(
+          builder: (_) => PaymentResultScreen(result: result ?? PaymentReturn.canceled()),
+        ));
         return;
       }
 
