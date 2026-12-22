@@ -55,6 +55,7 @@ android {
         release {
             // key.properties 가 있으면(CD) 그 키, 없으면(로컬) 디버그 키 → 로컬 flutter run --release 는 그대로 동작
             signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
