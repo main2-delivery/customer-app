@@ -535,6 +535,13 @@ class HttpDdipApi implements DdipApi {
     );
   }
 
+  // 시연 버튼: 서버가 아웃닭 순살 양념치킨 반값 30분짜리를 만듦 → 만든 뒤 현재 타임딜을 다시 받음
+  @override
+  Future<TimeDeal?> startDemoTimeDeal() async {
+    await _send('POST', '/api/customer/timedeals/demo');
+    return getCurrentTimeDeal();
+  }
+
   @override
   Future<List<Store>> getTimeDealStores(int dealId) async {
     final data = await _send('GET', '/api/customer/timedeals/$dealId/stores') as List<dynamic>;

@@ -39,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _generation = 0; // 정렬을 바꾸면 이전 요청 결과는 버리기 위한 번호
   bool _started = false;
   int _unread = 0; // 안 읽은 알림 개수 (종 아이콘 숫자)
+  int _dealVersion = 0; // 시연 버튼으로 타임딜을 만들면 1 올림 → 타임딜 배너를 새로 그려서 다시 불러옴
 
   // 홈 검색창 (검색 탭으로 가지 않고 홈에서 바로 찾기)
   final _keyword = TextEditingController();
@@ -137,6 +138,25 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
+  // 시연용 [T] 버튼: 지금부터 30분짜리 타임딜 (아웃닭 순살 양념치킨 반값)
+  Future<void> _startTimeDeal() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final deal = await AppScope.of(context).api.startDemoTimeDeal();
+      if (!mounted) return;
+      setState(() => _dealVersion++);
+      final end = deal?.endsAt;
+      final until = end == null ? '' : ' · ${end.hour}:${end.minute.toString().padLeft(2, '0')}까지';
+      messenger.showSnackBar(SnackBar(
+        content: Text(deal == null
+            ? '타임딜을 만들지 못했어요'
+            : '타임딜: ${deal.brandKeyword} ${deal.menuKeyword} ${deal.discountPercent}%$until'),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   // 알림센터를 닫고 돌아오면 숫자 다시 받음
   Future<void> _openNotifications() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationScreen()));
@@ -204,6 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _Header(
               unread: _unread,
               onBell: _openNotifications,
+              onTimeDeal: _startTimeDeal,
               overlap: _overlap,
               keyword: _keyword,
               focus: _searchFocus,
@@ -241,7 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       builder: (context, _) => _CategoryCard(categories: app.categories),
                     ),
                     const SizedBox(height: 20),
-                    const _TimeDealBanner(),
+                    _TimeDealBanner(key: ValueKey(_dealVersion)),
                     const _CouponBanner(),
                     const SizedBox(height: 28),
                     Row(
@@ -374,6 +395,7 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.unread,
     required this.onBell,
+    required this.onTimeDeal,
     required this.overlap,
     required this.keyword,
     required this.focus,
@@ -384,6 +406,7 @@ class _Header extends StatelessWidget {
 
   final int unread;
   final VoidCallback onBell;
+  final VoidCallback onTimeDeal; // 시연용 타임딜 만들기
   final double overlap;
   final TextEditingController keyword;
   final FocusNode focus;
@@ -442,6 +465,18 @@ class _Header extends StatelessWidget {
                           ),
                         ),
                       ),
+                      // 시연용: 누르면 30분짜리 타임딜 (아웃닭 순살 양념치킨 반값)
+                      IconButton(
+                        onPressed: onTimeDeal,
+                        tooltip: '타임딜 시작 (시연용)',
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.18),
+                          fixedSize: const Size(44, 44),
+                        ),
+                        icon: const Text('T',
+                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
+                      const SizedBox(width: 6),
                       IconButton(
                         onPressed: () => showVoiceOrderSheet(context),
                         tooltip: '말로 주문하기',
@@ -677,7 +712,7 @@ class _SortChip extends StatelessWidget {
 
 // 타임딜 배너 (DUDU-113). 타임딜이 없거나 못 불러오면 안 보임
 class _TimeDealBanner extends StatefulWidget {
-  const _TimeDealBanner();
+  const _TimeDealBanner({super.key});
 
   @override
   State<_TimeDealBanner> createState() => _TimeDealBannerState();
