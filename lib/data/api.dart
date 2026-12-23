@@ -146,6 +146,8 @@ abstract class DdipApi {
   Future<TimeDeal?> getCurrentTimeDeal();
   /// 타임딜 브랜드 가게 중 내 주소로 배달 가능한 곳 (가까운 순)
   Future<List<Store>> getTimeDealStores(int dealId);
+  /// 시연 버튼: 지금부터 30분짜리 타임딜 만들기 (이미 있으면 그걸 그대로)
+  Future<TimeDeal?> startDemoTimeDeal();
 
   // 찜 (DUDU-76). 찜하기·해제는 여러 번 보내도 결과가 같음
   Future<List<Store>> getFavorites();
@@ -817,6 +819,9 @@ class MockDdipApi implements DdipApi {
 
   @override
   Future<List<Store>> getTimeDealStores(int dealId) async => [];
+
+  @override
+  Future<TimeDeal?> startDemoTimeDeal() async => null;
 
   // ---------- 찜 (목) ----------
   final List<int> _favoriteIds = []; // 최신이 앞
