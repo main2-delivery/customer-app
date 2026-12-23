@@ -33,6 +33,20 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  // 시연용 테스트 계정 (버튼 한 번에 바로 로그인)
+  static const _testLoginId = 'customer01';
+  static const _testPassword = 'test1234!';
+
+  bool _testLoading = false;
+
+  Future<void> _testLogin() async {
+    _loginId.text = _testLoginId;
+    _password.text = _testPassword;
+    setState(() => _testLoading = true);
+    await _login();
+    if (mounted) setState(() => _testLoading = false);
+  }
+
   Future<void> _login() async {
     setState(() {
       _loading = true;
@@ -67,7 +81,13 @@ class _LoginScreenState extends State<LoginScreen> {
           AppInput(label: '비밀번호', hint: '비밀번호', controller: _password, obscure: true, errorText: _error,
               onSubmitted: (_) => _login()),
           const SizedBox(height: 28),
-          PrimaryButton(label: '로그인', loading: _loading, onPressed: _login),
+          PrimaryButton(label: '로그인', loading: _loading && !_testLoading, onPressed: _loading ? null : _login),
+          const SizedBox(height: 12),
+          PrimaryButton(
+            label: _testLoading ? '로그인 중…' : '테스트 계정으로 바로 로그인',
+            secondary: true,
+            onPressed: _loading ? null : _testLogin,
+          ),
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
