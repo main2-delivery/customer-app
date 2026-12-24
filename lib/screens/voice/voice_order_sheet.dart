@@ -212,7 +212,9 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
       if (draft.isProposal) {
         await _addToCart(draft);
       } else if (draft.needsAnswer) {
-        VoiceTts.speak(draft.question ?? '조금 더 자세히 말해 주세요.');
+        // 질문을 다 읽고 나면 바로 마이크를 켜서 대화처럼 이어지게 (가게 버튼을 눌러도 됨)
+        await VoiceTts.speak(draft.question ?? '조금 더 자세히 말해 주세요.');
+        if (mounted && _phase == _Phase.result && _draft == draft) _answer();
       } else {
         VoiceTts.speak('주문을 알아듣지 못했어요. 가게 이름과 메뉴, 개수를 같이 말해 주세요.');
       }
