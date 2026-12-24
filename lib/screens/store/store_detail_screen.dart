@@ -67,7 +67,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         actions: [
           // 이 가게 메뉴를 말로 담기 (음성 주문)
           IconButton(
-            tooltip: '말로 주문하기',
+            tooltip: '띠비에게 말로 주문하기',
             icon: const Icon(Icons.mic_none, color: AppColors.textSecondary),
             onPressed: () => showVoiceOrderSheet(context, store: store),
           ),
