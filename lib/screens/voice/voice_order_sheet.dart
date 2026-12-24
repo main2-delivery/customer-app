@@ -8,6 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../core/voice_tts.dart';
 import '../../core/widgets.dart';
 import '../../data/api.dart';
 import '../../data/models.dart';
@@ -115,6 +116,8 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
 
   Future<void> _listen() async {
     if (!_speechReady || _phase == _Phase.thinking) return;
+    await VoiceTts.stop(); // 앱이 읽는 소리를 마이크가 다시 듣지 않게
+    if (!mounted) return;
     setState(() {
       _phase = _Phase.listening;
       _notice = null;
@@ -206,13 +209,20 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
         }
       });
       // 담을 메뉴를 찾았으면 확인 없이 바로 장바구니에 담음 (결제 전 장바구니에서 확인·수정 가능)
-      if (draft.isProposal) await _addToCart(draft);
+      if (draft.isProposal) {
+        await _addToCart(draft);
+      } else if (draft.needsAnswer) {
+        VoiceTts.speak(draft.question ?? '조금 더 자세히 말해 주세요.');
+      } else {
+        VoiceTts.speak('주문을 알아듣지 못했어요. 가게 이름과 메뉴, 개수를 같이 말해 주세요.');
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _phase = _Phase.ready;
         _notice = e.message;
       });
+      VoiceTts.speak(e.message);
     }
   }
 
@@ -273,6 +283,8 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
 
       if (!mounted) return;
       if (added == 0) return;
+      final from = draft.storeName == null ? '' : '${draft.storeName}에서 ';
+      VoiceTts.speak('${from}메뉴 $added개를 장바구니에 담았어요. 확인하고 주문해 주세요.');
       // 시트를 닫고 바로 장바구니 화면으로
       final navigator = Navigator.of(context);
       final messenger = ScaffoldMessenger.of(context);
