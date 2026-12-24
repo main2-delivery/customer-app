@@ -765,3 +765,29 @@ class TimeDeal {
 
   static String _normalize(String value) => value.replaceAll(RegExp(r'[^0-9A-Za-z가-힣]'), '').toUpperCase();
 }
+
+/// 시연 "1,000명 동시 접속" 진행 상황 (서버 DemoRushStatus, 값은 전부 서버 실제 값)
+class DemoRushStatus {
+  const DemoRushStatus({
+    required this.eventId,
+    required this.total,
+    required this.arrived,
+    required this.processed,
+    required this.issued,
+    required this.soldOut,
+    required this.remaining,
+    required this.done,
+  });
+
+  final int eventId;
+  final int total; // 가상 사용자 수 (999)
+  final int arrived; // 지금까지 도착한 요청
+  final int processed; // Redis Lua 판정이 끝난 요청
+  final int issued; // 가상 사용자 중 받은 수
+  final int soldOut; // 가상 사용자 중 마감으로 못 받은 수
+  final int? remaining; // 지금 남은 쿠폰 (Redis 재고)
+  final bool done;
+
+  /// 아직 판정을 기다리는 요청 (도착 안 한 것 포함)
+  int get waiting => (total - processed).clamp(0, total);
+}

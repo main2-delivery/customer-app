@@ -10,14 +10,18 @@ import '../../data/models.dart';
 import '../../state/app_scope.dart';
 import '../my/consent_dialogs.dart';
 import '../my/coupon_box_screen.dart';
+import 'coupon_waiting_room.dart';
 
 /// 선착순 쿠폰 이벤트 상세 (홈 배너를 누르면 들어옴, DUDU-41)
 /// - 시작 전: 오픈까지 남은 시간 + "오픈 알림 받기" (시작 5분 전·시작할 때 푸시)
 /// - 진행 중: 남은 수량 + "쿠폰 받기"
 class CouponEventScreen extends StatefulWidget {
-  const CouponEventScreen({super.key, required this.event});
+  const CouponEventScreen({super.key, required this.event, this.rush = false});
 
   final CouponEvent event;
+
+  /// 시연 러시로 연 화면: 들어오자마자 "쿠폰 받기"를 누르고, 대기 화면에 서버 실제 숫자를 보여 줌
+  final bool rush;
 
   @override
   State<CouponEventScreen> createState() => _CouponEventScreenState();
@@ -33,6 +37,12 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
   void initState() {
     super.initState();
     _startTickerIfUpcoming();
+    if (widget.rush) {
+      // 가상 999명이 몰리는 중에 바로 줄 서기
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _issue();
+      });
+    }
   }
 
   @override
@@ -88,9 +98,17 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
     if (_busy || event.issued || event.soldOut || !event.open) return;
     setState(() => _busy = true);
     try {
-      await AppScope.of(context).api.issueCoupon(event.eventId);
+      final api = AppScope.of(context).api;
+      // 접속 대기 화면을 띄운 채로 발급 요청 (대기 순서는 시연용 연출, 판정은 서버 Redis Lua)
+      await CouponWaitingRoom.run(
+        context,
+        title: event.name,
+        task: () => api.issueCoupon(event.eventId),
+        poll: widget.rush ? () => api.getDemoRush(event.eventId) : null,
+      );
       if (!mounted) return;
       setState(() => _event = event.copyWith(issued: true, remaining: event.remaining - 1));
+      if (widget.rush) _reloadAtOpen(); // 러시가 끝난 뒤 서버 실제 남은 수량으로
       showToast(context, '쿠폰을 받았어요! 주문할 때 바로 쓸 수 있어요.');
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -100,6 +118,7 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
       } else if (e.code == 'COUPON_SOLD_OUT') {
         setState(() => _event = event.copyWith(remaining: 0));
       }
+      if (widget.rush) _reloadAtOpen();
       showToast(context, e.message);
     } catch (_) {
       if (mounted) showToast(context, '쿠폰을 받지 못했어요. 잠시 후 다시 시도해 주세요.');

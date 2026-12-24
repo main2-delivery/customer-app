@@ -134,6 +134,12 @@ abstract class DdipApi {
   Future<List<CouponEvent>> getCouponEvents();
   /// 쿠폰 받기. 이미 받았으면 409 COUPON_ALREADY_ISSUED, 소진이면 410 COUPON_SOLD_OUT
   Future<MyCoupon> issueCoupon(int eventId);
+
+  /// 시연: 가상 사용자 999명이 몰리는 선착순 쿠폰 이벤트를 새로 만들고 시작 (서버 DEMO_RUSH_ENABLED일 때만)
+  Future<DemoRushStatus> startDemoRush();
+
+  /// 시연: 진행 상황 (대기 화면이 0.2초마다 조회)
+  Future<DemoRushStatus> getDemoRush(int eventId);
   /// 오픈 알림 신청 (시작 전 이벤트만). 시작 5분 전·시작할 때 푸시
   Future<void> requestCouponNotify(int eventId);
   /// 오픈 알림 취소
@@ -787,6 +793,12 @@ class MockDdipApi implements DdipApi {
     await _delay(150);
     _mockEvent = _mockEvent.copyWith(notifyRequested: false);
   }
+
+  @override
+  Future<DemoRushStatus> startDemoRush() async => throw ApiException('목 데이터에서는 시연 러시를 쓸 수 없어요.');
+
+  @override
+  Future<DemoRushStatus> getDemoRush(int eventId) async => throw ApiException('목 데이터에서는 시연 러시를 쓸 수 없어요.');
 
   @override
   Future<MyCoupon> issueCoupon(int eventId) async {
