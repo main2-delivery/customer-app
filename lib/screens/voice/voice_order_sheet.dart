@@ -179,9 +179,47 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
     if (_speech.isListening) await _speech.stop();
     if (!mounted) return;
 
-    var text = _askedFrom == null ? said : '$_askedFrom $said';
+    // 가게 버튼으로 되물었는데 말로 대답함: "아무 데나" / "첫 번째" / 가게 이름 → AI에 다시 묻지 않고 바로 그 가게로
+    if (_askedFrom != null) {
+      final picked = _pickChoice(said, _draft?.choices ?? const []);
+      if (picked != null) {
+        await _chooseStore(picked);
+        return;
+      }
+    }
+
+    // 서버는 이전 대화를 기억하지 않아서, 처음 한 말 + 대답을 구분해서 보냄 (AI가 같은 질문을 되풀이하지 않게)
+    var text = _askedFrom == null ? said : '$_askedFrom (되물음에 대한 대답: $said)';
     if (text.length > _maxLength) text = text.substring(0, _maxLength);
     await _send(api, text, _askedStoreId ?? widget.store?.storeId);
+  }
+
+  /// 말로 한 대답에서 가게 후보 하나 고르기. 못 고르면 null (AI가 판단)
+  static VoiceStoreChoice? _pickChoice(String said, List<VoiceStoreChoice> choices) {
+    if (choices.isEmpty) return null;
+    String norm(String v) => v.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    final s = norm(said);
+    if (s.isEmpty) return null;
+    // 1) 가게 이름 (띄어쓰기 무시, 앞 세 글자만 맞아도)
+    for (final c in choices) {
+      final name = norm(c.storeName);
+      if (name.isEmpty) continue;
+      final head = name.length > 3 ? name.substring(0, 3) : name;
+      if (s.contains(name) || (s.length >= 2 && name.contains(s)) || s.contains(head)) return c;
+    }
+    // 2) 몇 번째
+    const ordinals = {
+      0: ['첫', '1번', '일번', '하나'],
+      1: ['두번째', '둘째', '2번'],
+      2: ['세번째', '셋째', '3번'],
+    };
+    for (final e in ordinals.entries) {
+      if (e.key < choices.length && e.value.any(s.contains)) return choices[e.key];
+    }
+    // 3) 맡기기 → 가장 가까운 곳 (후보는 가까운 순)
+    const anyWords = ['아무', '가까운', '알아서', '네가', '니가', '추천', '상관없', '맘대로', '마음대로', '빠른', '아무데'];
+    if (anyWords.any(s.contains)) return choices.first;
+    return null;
   }
 
   /// 되묻기에서 가게 버튼을 누름 → 처음 한 말을 그 가게 화면에서 말한 것처럼 다시 보냄
@@ -198,14 +236,28 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
       _notice = null;
     });
     try {
-      final draft = await api.parseVoiceOrder(text, storeId: storeId);
+      final result = await api.parseVoiceOrder(text, storeId: storeId);
       if (!mounted) return;
+      // 대화 중(되묻기에 대답하는 중)에 못 알아들었으면 처음부터 다시 하지 않고,
+      // 서버 안내를 질문처럼 보여 주고 같은 맥락(처음 한 말·정한 가게)으로 이어서 대답을 받음
+      final keepTalking = !result.isProposal && !result.needsAnswer && _askedFrom != null;
+      final draft = keepTalking
+          ? VoiceOrderDraft(
+              status: 'NEED_ANSWER',
+              items: const [],
+              menuAmount: 0,
+              unmatched: result.unmatched,
+              storeId: result.storeId ?? storeId,
+              storeName: result.storeName,
+              question: result.question ?? '조금 더 자세히 말해 주세요. 메뉴 이름을 말하면 바로 담아 드릴게요.',
+            )
+          : result;
       setState(() {
         _draft = draft;
         _phase = _Phase.result;
         if (draft.needsAnswer) {
-          // 다음에 말하는 건 이 질문의 답
-          _askedFrom = text;
+          // 다음에 말하는 건 이 질문의 답 (못 알아들어서 이어 가는 거면 처음 한 말을 그대로 유지)
+          if (!keepTalking) _askedFrom = text;
           _askedStoreId = draft.storeId ?? storeId;
         } else {
           _askedFrom = null;
@@ -220,7 +272,7 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
         await VoiceTts.speak(draft.question ?? '조금 더 자세히 말해 주세요.');
         if (mounted && _phase == _Phase.result && _draft == draft) _answer();
       } else {
-        VoiceTts.speak('주문을 알아듣지 못했어요. 가게 이름과 메뉴, 개수를 같이 말해 주세요.');
+        VoiceTts.speak(draft.question ?? '주문을 알아듣지 못했어요. 가게 이름과 메뉴, 개수를 같이 말해 주세요.');
       }
     } on ApiException catch (e) {
       if (!mounted) return;
