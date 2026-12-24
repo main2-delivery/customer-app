@@ -524,7 +524,7 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: 6),
                       IconButton(
                         onPressed: () => showVoiceOrderSheet(context),
-                        tooltip: '말로 주문하기',
+                        tooltip: '띠비에게 말로 주문하기',
                         style: IconButton.styleFrom(
                           backgroundColor: Colors.white.withValues(alpha: 0.18),
                           fixedSize: const Size(44, 44),
