@@ -17,7 +17,7 @@ import '../../state/app_scope.dart';
 import '../../state/cart_controller.dart';
 import '../cart/cart_screen.dart';
 
-/// 음성 주문 시트 (STT 주문 자동화 에이전트)
+/// 음성 주문 시트 (STT 주문 자동화 에이전트 '띠비' = 띱의 비서)
 /// 말하기 → 글자로 바꿈(STT) → 말이 끝나면 바로 서버가 가게·메뉴·수량을 찾음 → 바로 장바구니에 담고 장바구니 화면으로
 /// 애매하면 에이전트가 되물음. 결제는 자동으로 하지 않음 (사용자가 장바구니에서 확인하고 직접 주문)
 /// [store]: 가게 화면에서 열었을 때 그 가게 (그 가게 메뉴 안에서만 찾음)
@@ -64,6 +64,10 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
   void initState() {
     super.initState();
     _initSpeech();
+    // 띠비 첫인사 (마이크를 누르면 바로 멈춤)
+    VoiceTts.speak(widget.store == null
+        ? '안녕하세요, 띠비예요. 무엇을 주문할까요?'
+        : '안녕하세요, 띠비예요. ${widget.store!.storeName}에서 무엇을 주문할까요?');
   }
 
   @override
@@ -342,7 +346,7 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(widget.store == null ? '말로 주문하기' : '${widget.store!.storeName}에서 말로 주문하기',
+                Text(widget.store == null ? '띠비에게 말로 주문하기' : '띠비에게 ${widget.store!.storeName} 주문하기',
                     style: AppText.title),
                 const SizedBox(height: 4),
                 Text(
@@ -642,10 +646,17 @@ class _QuestionBubble extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Flexible(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(color: AppColors.section, borderRadius: BorderRadius.circular(14)),
-            child: Text(question, style: AppText.body),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('띠비', style: AppText.small.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: AppColors.section, borderRadius: BorderRadius.circular(14)),
+                child: Text(question, style: AppText.body),
+              ),
+            ],
           ),
         ),
       ],
