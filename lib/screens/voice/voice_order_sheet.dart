@@ -179,9 +179,47 @@ class _VoiceOrderSheetState extends State<_VoiceOrderSheet> {
     if (_speech.isListening) await _speech.stop();
     if (!mounted) return;
 
-    var text = _askedFrom == null ? said : '$_askedFrom $said';
+    // 가게 버튼으로 되물었는데 말로 대답함: "아무 데나" / "첫 번째" / 가게 이름 → AI에 다시 묻지 않고 바로 그 가게로
+    if (_askedFrom != null) {
+      final picked = _pickChoice(said, _draft?.choices ?? const []);
+      if (picked != null) {
+        await _chooseStore(picked);
+        return;
+      }
+    }
+
+    // 서버는 이전 대화를 기억하지 않아서, 처음 한 말 + 대답을 구분해서 보냄 (AI가 같은 질문을 되풀이하지 않게)
+    var text = _askedFrom == null ? said : '$_askedFrom (되물음에 대한 대답: $said)';
     if (text.length > _maxLength) text = text.substring(0, _maxLength);
     await _send(api, text, _askedStoreId ?? widget.store?.storeId);
+  }
+
+  /// 말로 한 대답에서 가게 후보 하나 고르기. 못 고르면 null (AI가 판단)
+  static VoiceStoreChoice? _pickChoice(String said, List<VoiceStoreChoice> choices) {
+    if (choices.isEmpty) return null;
+    String norm(String v) => v.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    final s = norm(said);
+    if (s.isEmpty) return null;
+    // 1) 가게 이름 (띄어쓰기 무시, 앞 세 글자만 맞아도)
+    for (final c in choices) {
+      final name = norm(c.storeName);
+      if (name.isEmpty) continue;
+      final head = name.length > 3 ? name.substring(0, 3) : name;
+      if (s.contains(name) || (s.length >= 2 && name.contains(s)) || s.contains(head)) return c;
+    }
+    // 2) 몇 번째
+    const ordinals = {
+      0: ['첫', '1번', '일번', '하나'],
+      1: ['두번째', '둘째', '2번'],
+      2: ['세번째', '셋째', '3번'],
+    };
+    for (final e in ordinals.entries) {
+      if (e.key < choices.length && e.value.any(s.contains)) return choices[e.key];
+    }
+    // 3) 맡기기 → 가장 가까운 곳 (후보는 가까운 순)
+    const anyWords = ['아무', '가까운', '알아서', '네가', '니가', '추천', '상관없', '맘대로', '마음대로', '빠른', '아무데'];
+    if (anyWords.any(s.contains)) return choices.first;
+    return null;
   }
 
   /// 되묻기에서 가게 버튼을 누름 → 처음 한 말을 그 가게 화면에서 말한 것처럼 다시 보냄
