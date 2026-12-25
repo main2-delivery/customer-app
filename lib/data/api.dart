@@ -140,6 +140,12 @@ abstract class DdipApi {
 
   /// 시연: 진행 상황 (대기 화면이 0.2초마다 조회)
   Future<DemoRushStatus> getDemoRush(int eventId);
+
+  /// 선착순 쿠폰 대기열에 줄 서기 (서버 COUPON_QUEUE_ENABLED일 때만. 꺼져 있으면 COMMON_NOT_FOUND → 바로 발급으로)
+  Future<CouponQueueStatus> enterCouponQueue(int eventId);
+
+  /// 대기열에서 내 순서·결과 (대기 화면이 계속 조회)
+  Future<CouponQueueStatus> getCouponQueue(int eventId);
   /// 오픈 알림 신청 (시작 전 이벤트만). 시작 5분 전·시작할 때 푸시
   Future<void> requestCouponNotify(int eventId);
   /// 오픈 알림 취소
@@ -799,6 +805,15 @@ class MockDdipApi implements DdipApi {
 
   @override
   Future<DemoRushStatus> getDemoRush(int eventId) async => throw ApiException('목 데이터에서는 시연 러시를 쓸 수 없어요.');
+
+  // 목 데이터에는 대기열이 없음 → 화면은 바로 발급으로
+  @override
+  Future<CouponQueueStatus> enterCouponQueue(int eventId) async =>
+      throw ApiException('대기열 없음', code: 'COMMON_NOT_FOUND');
+
+  @override
+  Future<CouponQueueStatus> getCouponQueue(int eventId) async =>
+      throw ApiException('대기열 없음', code: 'COMMON_NOT_FOUND');
 
   @override
   Future<MyCoupon> issueCoupon(int eventId) async {
