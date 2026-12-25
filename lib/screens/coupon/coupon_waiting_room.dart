@@ -12,7 +12,8 @@ import '../../data/models.dart';
 /// - 대기열 모드([queue] 있음): 서버 Redis 줄에 선 상태. "나의 대기 순서"·"현재 대기 인원"은 서버 실제 값,
 ///   서버가 줄 앞에서부터 꺼내 처리하면 결과(받음/마감)가 옴
 /// - 바로 발급 모드([task]): 서버 대기열이 꺼져 있을 때. 대기 순서는 연출이고 판정은 [task](발급 API)가 바로 끝냄
-/// - 시연 러시([rush] 있음): 가상 999명 처리 현황(남은 쿠폰·받은 사람·마감)도 같이 보여 주고, 다 끝나야 닫힘
+/// - 시연 러시([rush] 있음): 가상 사용자 처리 현황(남은 쿠폰·받은 사람·마감)도 같이 보여 줌.
+///   대기열 모드면 내 차례가 끝나는 즉시 닫고, 바로 발급 모드면 가상 사용자 판정이 다 끝나야 닫힘
 /// 실패(마감·이미 받음 등)는 화면을 닫은 뒤 ApiException 으로 돌려줌
 class CouponWaitingRoom extends StatefulWidget {
   const CouponWaitingRoom._({required this.title, this.task, this.queue, this.queuePoll, this.rush});
@@ -50,7 +51,7 @@ class CouponWaitingRoom extends StatefulWidget {
 
 class _CouponWaitingRoomState extends State<CouponWaitingRoom> with SingleTickerProviderStateMixin {
   static const _pollEvery = Duration(milliseconds: 300);
-  static const _timeout = Duration(seconds: 30); // 서버가 멈춰도 화면이 영원히 안 남게
+  static const _timeout = Duration(seconds: 60); // 서버가 멈춰도 화면이 영원히 안 남게 (5만 명 시연도 넉넉히)
 
   late final AnimationController _anim = AnimationController(vsync: this, duration: CouponWaitingRoom._minWait);
   late final int _fakeStart = 800 + Random().nextInt(3200); // 바로 발급 모드 연출용 대기 순서
@@ -96,7 +97,9 @@ class _CouponWaitingRoomState extends State<CouponWaitingRoom> with SingleTicker
     } catch (e) {
       error = e;
     }
-    if (rushDone != null) await rushDone; // 시연이면 가상 999명 판정이 끝날 때까지
+    // 바로 발급 모드의 시연만 가상 사용자 판정이 끝날 때까지 기다림.
+    // 대기열 모드는 내 차례가 처리되면 바로 닫음 (뒤에 남은 사람들을 기다릴 이유가 없음)
+    if (rushDone != null && !_queueMode) await rushDone;
     if (!mounted) return;
     setState(() => _finished = true);
     await Future<void>.delayed(const Duration(milliseconds: 500)); // "입장!" 잠깐 보여 주기
