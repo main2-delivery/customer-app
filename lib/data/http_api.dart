@@ -591,6 +591,23 @@ class HttpDdipApi implements DdipApi {
   Future<DemoRushStatus> getDemoRush(int eventId) async =>
       _demoRush(await _send('GET', '/api/customer/coupon-events/demo-rush/$eventId') as Map<String, dynamic>);
 
+  @override
+  Future<CouponQueueStatus> enterCouponQueue(int eventId) async =>
+      _queue(await _send('POST', '/api/customer/coupon-events/$eventId/queue') as Map<String, dynamic>);
+
+  @override
+  Future<CouponQueueStatus> getCouponQueue(int eventId) async =>
+      _queue(await _send('GET', '/api/customer/coupon-events/$eventId/queue') as Map<String, dynamic>);
+
+  static CouponQueueStatus _queue(Map<String, dynamic> json) => CouponQueueStatus(
+        eventId: _int(json['eventId']),
+        status: _str(json['status']),
+        position: _int(json['position']),
+        waiting: _int(json['waiting']),
+        result: json['result'] as String?,
+        message: json['message'] as String?,
+      );
+
   static DemoRushStatus _demoRush(Map<String, dynamic> json) => DemoRushStatus(
         eventId: _int(json['eventId']),
         total: _int(json['total']),

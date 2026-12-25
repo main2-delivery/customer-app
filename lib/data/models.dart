@@ -791,3 +791,25 @@ class DemoRushStatus {
   /// 아직 판정을 기다리는 요청 (도착 안 한 것 포함)
   int get waiting => (total - processed).clamp(0, total);
 }
+
+/// 선착순 쿠폰 대기열에서 내 상태 (서버 Redis 줄 기준 실제 값)
+class CouponQueueStatus {
+  const CouponQueueStatus({
+    required this.eventId,
+    required this.status,
+    required this.position,
+    required this.waiting,
+    this.result,
+    this.message,
+  });
+
+  final int eventId;
+  final String status; // WAITING: 줄 서는 중 / DONE: 처리 끝
+  final int position; // 나의 대기 순서 (1부터). 꺼내져서 처리 중이면 0
+  final int waiting; // 지금 줄에 서 있는 전체 인원
+  final String? result; // DONE: ISSUED 또는 실패 코드 (COUPON_SOLD_OUT, COUPON_ALREADY_ISSUED …)
+  final String? message; // DONE: 안내 문구
+
+  bool get done => status == 'DONE';
+  bool get issued => result == 'ISSUED';
+}
