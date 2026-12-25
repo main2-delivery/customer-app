@@ -31,6 +31,7 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
   late CouponEvent _event = widget.event;
   bool _busy = false;
   Timer? _ticker; // 시작 전이면 1초마다 남은 시간 다시 그림
+  Timer? _live; // 시연 러시: 내 결과가 나온 뒤에도 남은 수량을 실시간으로 (뒤 사람들이 계속 가져감)
   bool _refreshingAtOpen = false;
 
   @override
@@ -48,6 +49,7 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _live?.cancel();
     super.dispose();
   }
 
@@ -118,7 +120,7 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
       );
       if (!mounted) return;
       setState(() => _event = event.copyWith(issued: true, remaining: event.remaining - 1));
-      if (widget.rush) _reloadAtOpen(); // 러시가 끝난 뒤 서버 실제 남은 수량으로
+      if (widget.rush) _startLiveStock(); // 뒤 사람들이 가져가는 남은 수량을 실시간으로
       showToast(context, '쿠폰을 받았어요! 주문할 때 바로 쓸 수 있어요.');
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -128,13 +130,35 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
       } else if (e.code == 'COUPON_SOLD_OUT') {
         setState(() => _event = event.copyWith(remaining: 0));
       }
-      if (widget.rush) _reloadAtOpen();
+      if (widget.rush) _startLiveStock();
       showToast(context, e.message);
     } catch (_) {
       if (mounted) showToast(context, '쿠폰을 받지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // 시연 러시: 0.5초마다 서버의 남은 수량을 받아 막대·숫자를 줄임 (가상 사용자 판정이 끝나거나 다 나가면 멈춤)
+  void _startLiveStock() {
+    _live?.cancel();
+    final api = AppScope.of(context).api;
+    var asking = false;
+    _live = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+      if (asking || !mounted) return;
+      asking = true;
+      try {
+        final s = await api.getDemoRush(_event.eventId);
+        if (!mounted) return;
+        final left = s.remaining;
+        if (left != null) setState(() => _event = _event.copyWith(remaining: left));
+        if (s.done || (left != null && left <= 0)) _live?.cancel();
+      } catch (_) {
+        // 다음에 다시
+      } finally {
+        asking = false;
+      }
+    });
   }
 
   // 오픈 알림 신청·취소
