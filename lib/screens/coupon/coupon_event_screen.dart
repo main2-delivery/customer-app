@@ -99,12 +99,22 @@ class _CouponEventScreenState extends State<CouponEventScreen> {
     setState(() => _busy = true);
     try {
       final api = AppScope.of(context).api;
-      // 접속 대기 화면을 띄운 채로 발급 요청 (대기 순서는 시연용 연출, 판정은 서버 Redis Lua)
+      // 1) 서버 대기열에 줄 서기 (서버가 줄 앞에서부터 꺼내 Redis Lua로 판정). 대기열이 꺼진 서버면 바로 발급으로
+      CouponQueueStatus? entered;
+      try {
+        entered = await api.enterCouponQueue(event.eventId);
+      } on ApiException catch (e) {
+        if (e.code != 'COMMON_NOT_FOUND') rethrow;
+      }
+      if (!mounted) return;
+      // 2) 접속 대기 화면: 대기열이면 내 실제 순서를 계속 받아 보여 주고, 아니면 발급 요청을 바로 보냄
       await CouponWaitingRoom.run(
         context,
         title: event.name,
-        task: () => api.issueCoupon(event.eventId),
-        poll: widget.rush ? () => api.getDemoRush(event.eventId) : null,
+        queue: entered,
+        queuePoll: entered == null ? null : () => api.getCouponQueue(event.eventId),
+        task: entered == null ? () => api.issueCoupon(event.eventId) : null,
+        rush: widget.rush ? () => api.getDemoRush(event.eventId) : null,
       );
       if (!mounted) return;
       setState(() => _event = event.copyWith(issued: true, remaining: event.remaining - 1));
