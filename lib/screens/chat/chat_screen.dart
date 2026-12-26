@@ -100,11 +100,11 @@ class _ChatScreenState extends State<ChatScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('주문을 취소할까요?'),
-          // 버튼 글자 = 서버가 만든 "가게 이름 금액 주문 취소하기" → 어느 주문인지 한 번 더 보여 줌
+          // label = 서버가 만든 "가게 이름 메뉴 금액 주문 취소하기" → 어느 주문인지 한 번 더 보여 줌
           content: Text('${action.label.replaceAll(' 취소하기', '')}\n\n취소하면 되돌릴 수 없고, 결제하신 금액은 환불 절차가 진행돼요.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('아니요')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('취소하기')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('주문 취소하기')),
           ],
         ),
       );
@@ -263,7 +263,9 @@ class _Bubble extends StatelessWidget {
                             backgroundColor: AppColors.primary,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          child: Text(action.label, style: AppText.bodyBold.copyWith(color: Colors.white)),
+                          // 취소 버튼은 짧게 (가게·메뉴·금액은 답변과 확인 창에 나옴)
+                          child: Text(action.type == ChatAction.cancelOrder ? '주문 취소하기' : action.label,
+                              style: AppText.bodyBold.copyWith(color: Colors.white)),
                         ),
                 ),
               // 관련 안내: 누르면 자주 묻는 질문의 그 항목이 펼쳐짐 ("내 주문 정보"는 FAQ 가 아니라 글자만)
